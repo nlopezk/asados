@@ -325,6 +325,19 @@
     <label for="total_weight">Peso total (kg)</label>
     <input type="text" inputmode="decimal" id="total_weight" name="total_weight" value="{{ asado.total_weight if asado and asado.total_weight is not none else '' }}">
 
+    {# PHOTOS (issue #28) - only when CREATING, and only if this machine
+       has Cloudinary configured. The edit form never carries photos: on
+       an asado's page they're added and removed from its Galería, and
+       asado_record.update() deliberately leaves asado_fotos alone. #}
+    {% if asado is none and fotos_enabled %}
+        <hr>
+        <h2 class="section-title">Fotos <span class="label-optional">(opcional)</span></h2>
+        {% set picker_mode = "create" %}
+        {% set picker_form_id = "asado-form" %}
+        {% set picker_existing = 0 %}
+        {% include "_foto_picker.html" %}
+    {% endif %}
+
     <hr>
 
     {# The label the page starts with is worked out here too (not only

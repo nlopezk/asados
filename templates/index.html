@@ -301,7 +301,8 @@
            label next to the date (never the border alone - see
            _estado.html), and its points are marked as an estimate. #}
         {% set estado = asado_estado(item.asado.status, item.asado.date) %}
-        <div class="asado-card{% if estado != 'confirmado' %} asado-card-planned{% endif %}">
+        {% set portada = item.portada if fotos_enabled else none %}
+        <div class="asado-card{% if estado != 'confirmado' %} asado-card-planned{% endif %}{% if portada %} asado-card-with-photo{% endif %}">
             {# Card layout (UI refresh, 2.1.0): the name and its date on
                one line, then the details as separate icon + text items
                instead of one line glued together with "|" pipes and emoji.
@@ -310,6 +311,26 @@
                 <h3><a href="{{ url_for('view_asado', asado_id=item.asado.id) }}">{{ item.asado.nombre }}</a></h3>
                 <span class="asado-date">{{ estado_badge(estado) }}{{ icon("calendar") }}{{ item.asado.date }}</span>
             </div>
+
+            {# THE PORTADA (issue #28): the asado's first photo, linking to its
+               Galería. Where it sits is CSS's job (.asado-card-with-photo):
+               on a computer a square on the right side of the card, on a
+               phone a wide strip under the title - agreed in the design;
+               a small square at the bottom was the noted alternative.
+               <picture> picks the crop: the phone gets the wide "strip"
+               version, everything else the square "thumb" - and the
+               browser downloads only the one it shows.
+               loading="lazy": only cards scrolled near get their photo, so
+               the first view of the page stays light. #}
+            {% if portada %}
+                <a class="asado-card-photo" href="{{ url_for('view_asado', asado_id=item.asado.id) }}#galeria">
+                    <picture>
+                        <source media="(max-width: 480px)" srcset="{{ foto_url(portada[0], 'strip') }}">
+                        <img src="{{ foto_url(portada[0], 'thumb') }}" alt="Fotos de {{ item.asado.nombre }}" loading="lazy" width="240" height="240">
+                    </picture>
+                    <span class="asado-card-photo-count">{{ icon("camera") }}{{ portada[1] }}</span>
+                </a>
+            {% endif %}
             <p class="asado-meta">
                 <span class="meta-item">{{ icon("beef") }}{{ item.tipos_carne }}</span>
                 <span class="meta-item">{{ icon("flame") }}{{ item.asado.coccion }} en {{ item.asado.superficie }}</span>

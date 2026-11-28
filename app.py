@@ -41,6 +41,7 @@ from activity_log import now_timestamp
 # with it; /ubicaciones uses it too.
 import asado_record
 from asado_record import parse_decimal
+import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
 from accounts import (
     connect_existing, group_db_path, find_account_by_username, resolve_membership,
     find_group_by_export_token, create_member_account, delete_member_account,
@@ -807,6 +808,27 @@ def inject_user_color():
     swatch without app.py needing to pre-compute a "color" key into
     every query result those two (and any future) routes build."""
     return {"user_color": get_user_color}
+
+
+@app.context_processor
+def inject_fotos():
+    """Photos for templates (issue #28):
+      fotos_enabled           -> False when this machine has no
+                                 cloudinary.txt: templates then hide
+                                 every photo control, and the rest of
+                                 the app works exactly as before
+      foto_url(public_id, size) -> the photo's address at one of
+                                 fotos.SIZES ("thumb", "strip", "full")
+      max_fotos               -> fotos.MAX_FOTOS_POR_ASADO, so the page
+                                 and the server enforce the same number
+    The config is read once per request that renders a template - a
+    tiny file, and it means changing cloudinary.txt needs no restart."""
+    config = fotos.load_config()
+    return {
+        "fotos_enabled": config is not None,
+        "foto_url": (lambda public_id, size: fotos.foto_url(config, public_id, size)) if config else None,
+        "max_fotos": fotos.MAX_FOTOS_POR_ASADO,
+    }
 
 
 @app.context_processor
@@ -1611,6 +1633,7 @@ def index():
     asado_ids = [row["id"] for row in asados]
     participants_by_asado = collections.defaultdict(list)
     tipos_by_asado = collections.defaultdict(list)
+    portada_by_asado = {}   # asado id -> (Portada's public_id, photo count), issue #28
 
     if asado_ids:
         placeholders = ",".join("?" * len(asado_ids))
@@ -1640,6 +1663,24 @@ def index():
         ):
             tipos_by_asado[row["asado_id"]].append(row["tipo_carne"])
 
+        # Each card's Portada (the FIRST photo added - lowest id, see
+        # GLOSSARY.md) and how many photos it has, for the whole page in
+        # one query, same reasoning as the two above. The inner query
+        # finds each asado's first id and count; the join fetches that
+        # photo's public_id.
+        for row in db.execute(
+            f"""
+            SELECT asado_fotos.asado_id, asado_fotos.public_id, firsts.total
+            FROM asado_fotos
+            JOIN (SELECT asado_id, MIN(id) AS first_id, COUNT(*) AS total
+                  FROM asado_fotos WHERE asado_id IN ({placeholders})
+                  GROUP BY asado_id) AS firsts
+              ON asado_fotos.id = firsts.first_id
+            """,
+            asado_ids,
+        ):
+            portada_by_asado[row["asado_id"]] = (row["public_id"], row["total"])
+
     asados_with_participants = [
         {
             "asado": asado,
@@ -1648,6 +1689,9 @@ def index():
             # one) — joined into one "Cordero; Pollo" string for the
             # card, same "; " separator as Base de Asados/CSV.
             "tipos_carne": "; ".join(tipos_by_asado[asado["id"]]),
+            # (public_id, count) or None - the card shows a thumbnail
+            # only when there is one (and photos are switched on).
+            "portada": portada_by_asado.get(asado["id"]),
         }
         for asado in asados
     ]
@@ -1869,8 +1913,13 @@ def new_asado():
         # written; the message is meant for the user.
         data = asado_record.read_form(request.form)
         try:
+            # Photos picked on the form (issue #28) were already uploaded
+            # to Cloudinary by the browser; the form only carries their
+            # ids. read_uploads() CHECKS each one against Cloudinary's
+            # signature before create() saves it with the asado.
+            data.fotos = fotos.read_uploads(request.form, fotos.load_config(), current_group()["slug"])
             asado_record.create(db, data, current_actor())
-        except asado_record.AsadoInvalid as e:
+        except (asado_record.AsadoInvalid, fotos.FotosInvalid) as e:
             return redirect(url_for("new_asado", error=str(e)))
 
         # Automatic backup, every time a new asado is added (AFTER the
@@ -1980,6 +2029,9 @@ def view_asado(asado_id):
 
     return render_template(
         "view_asado.html",
+        # The Galería (issue #28): oldest first, so the first one - the
+        # Portada shown on the home page's card - comes first here too.
+        fotos=fotos.fotos_for(db, asado_id),
         asado=asado,
         participants=participants,
         existing_participants=existing_participants,
@@ -2076,11 +2128,100 @@ def delete_asado(asado_id):
     # (asado_record.CHILD_TABLES — the ONE list of them) and then the
     # asado, and commits. Who may delete is decided here, by
     # @admin_required above.
+    # Its photos' Cloudinary ids, read BEFORE the delete removes the rows
+    # (issue #28): the files on Cloudinary are deleted after the commit.
+    public_ids = [row["public_id"] for row in db.execute(
+        "SELECT public_id FROM asado_fotos WHERE asado_id = ?", (asado_id,))]
     try:
         asado_record.delete(db, asado_id, current_actor())
     except asado_record.AsadoNotFound:
         return "Asado no encontrado.", 404
+    # After the commit, and never able to fail the delete: if Cloudinary
+    # can't be reached, the asado is gone anyway and the leftover photos
+    # are what cleanup_fotos.py lists later (an agreed trade-off - a
+    # third-party outage must not make an asado undeletable).
+    delete_photo_files(public_ids)
     return redirect(url_for("index", success="Asado eliminado."))
+
+
+# ---------------------------------------------------------------------
+# PHOTOS (issue #28) - see fotos.py for how an upload works end to end
+# ---------------------------------------------------------------------
+def delete_photo_files(public_ids):
+    """Deletes photo FILES on Cloudinary, best effort: every failure is
+    left for cleanup_fotos.py, nothing here raises. Called only after the
+    database change is committed, so the app never shows a photo row
+    whose file it already deleted."""
+    config = fotos.load_config()
+    if config is None:
+        return
+    for public_id in public_ids:
+        fotos.destroy(config, public_id)
+
+
+@app.route("/fotos/firma", methods=["POST"])
+@login_required
+def fotos_firma():
+    """
+    A signature for ONE photo upload, as JSON, for the browser to send
+    to Cloudinary with the photo (see fotos.upload_params()). POST, not
+    GET, so it goes through the CSRF check like every other state-
+    changing request: a signature lets someone use our Cloudinary
+    account, so another site mustn't be able to ask for one on a
+    member's behalf.
+
+    The photo limit isn't checked here - a signature costs nothing, and
+    the limit is enforced where photos are actually saved.
+    """
+    config = fotos.load_config()
+    if config is None:
+        return jsonify({"error": "Las fotos no están configuradas en este servidor."}), 503
+    return jsonify(fotos.upload_params(config, current_group()["slug"]))
+
+
+@app.route("/asado/<int:asado_id>/fotos", methods=["POST"])
+@login_required
+def add_fotos_route(asado_id):
+    """
+    Adds photos to an existing asado. Any member may (same as editing -
+    see "Edit/delete permissions" in CLAUDE.md). The browser has already
+    uploaded them to Cloudinary; the form carries only their ids, and
+    each is checked against Cloudinary's signature before it's saved.
+    """
+    db = get_db()
+    try:
+        uploads = fotos.read_uploads(request.form, fotos.load_config(), current_group()["slug"])
+        if not uploads:
+            return redirect(url_for("view_asado", asado_id=asado_id, error="No llegó ninguna foto."))
+        fotos.add_fotos(db, asado_id, uploads, current_actor())
+    except LookupError:
+        return "Asado no encontrado.", 404
+    except fotos.FotosInvalid as e:
+        return redirect(url_for("view_asado", asado_id=asado_id, error=str(e)) + "#galeria")
+    added = len(uploads)
+    message = "Foto añadida." if added == 1 else f"{added} fotos añadidas."
+    return redirect(url_for("view_asado", asado_id=asado_id, success=message) + "#galeria")
+
+
+@app.route("/asado/<int:asado_id>/fotos/<int:foto_id>/delete", methods=["POST"])
+@login_required
+def delete_foto_route(asado_id, foto_id):
+    """
+    Deletes one photo: only whoever added it, or an admin (agreed in the
+    design for issue #28 - open adding, restricted deleting, the same
+    asymmetry as asados themselves, plus "you can remove your own
+    mistaken upload"). The template hides the button from everyone
+    else; this is the check that actually counts.
+    """
+    db = get_db()
+    try:
+        public_id = fotos.delete_foto(db, asado_id, foto_id, current_actor(), is_admin=(g.role == "admin"))
+    except LookupError:
+        return "Foto no encontrada.", 404
+    except PermissionError:
+        return "Solo quien subió la foto, o un admin, puede eliminarla.", 403
+    delete_photo_files([public_id])
+    return redirect(url_for("view_asado", asado_id=asado_id, success="Foto eliminada.") + "#galeria")
 
 
 @app.route("/base-asados")

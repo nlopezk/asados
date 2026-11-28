@@ -127,6 +127,10 @@
         {% endfor %}
     </table>
 
+    {# The Galería (issue #28): outside the edit form on purpose - adding
+       photos doesn't need "Editar", and an edit never touches them. #}
+    {% include "_galeria.html" %}
+
     <div class="view-actions">
         {# Por confirmar: the main action is CONFIRMING, which is the same
            edit form (any save on or after the date confirms - see

@@ -1,0 +1,233 @@
+{#
+_foto_picker.html - choosing and uploading photos (issue #28).
+
+INCLUDE ONCE PER PAGE, inside the <form> that should carry the photos,
+with these set first:
+    picker_mode      "create" - on the new-asado form: each finished
+                                upload becomes a hidden input of that
+                                form, saved together with the asado.
+                     "asado"  - on an asado's page: as soon as every
+                                chosen photo has uploaded, the form is
+                                submitted by itself (no extra button).
+    picker_form_id   the id of that <form>
+    picker_existing  how many photos the asado already has (0 when new)
+
+WHAT HAPPENS TO A PHOTO (fotos.py's header has the server side):
+  1. It's SHRUNK in the browser to at most MAX_SIDE px and re-saved as
+     JPEG. Drawing it onto a canvas and saving that also DROPS the
+     photo's hidden metadata - including the GPS position every phone
+     records - so a photo taken at someone's house doesn't carry its
+     coordinates. If the browser can't read the format (an iPhone HEIC
+     on a computer, typically), the original goes up instead and
+     Cloudinary shrinks it on arrival (fotos.INCOMING_TRANSFORMATION),
+     which also drops the metadata.
+  2. Our server signs the upload (/fotos/firma) - the Cloudinary secret
+     never reaches the browser.
+  3. It goes STRAIGHT to Cloudinary, never through PythonAnywhere.
+  4. Cloudinary's reply (id, version, its signature, size) is kept in a
+     hidden input named "foto", which the server checks before saving.
+
+TWO BUTTONS ON A PHONE, ONE ON A COMPUTER (agreed in the design):
+"Tomar foto" opens the camera directly (capture="environment" - the back
+camera), but a camera-only input takes ONE photo and can't pick existing
+ones, so "Elegir fotos" (gallery, several at once) sits beside it. On a
+computer there's no camera to jump to, so .foto-camera-button is hidden
+by CSS on devices with a precise pointer (a mouse).
+
+Uploads run ONE AT A TIME, not all at once: gentler on a phone's data
+connection at an asado, and the progress list fills in an order that
+makes sense.
+#}
+{% from "_icons.html" import icon %}
+<div class="foto-picker" id="foto-picker"
+     data-mode="{{ picker_mode }}"
+     data-form="{{ picker_form_id }}"
+     data-existing="{{ picker_existing }}"
+     data-max="{{ max_fotos }}"
+     data-firma-url="{{ url_for('fotos_firma') }}"
+     data-csrf="{{ csrf_token() }}">
+    <div class="foto-picker-buttons">
+        <button type="button" class="secondary-button foto-camera-button" id="foto-camera-button">{{ icon("camera") }}Tomar foto</button>
+        <button type="button" class="secondary-button" id="foto-choose-button">{{ icon("image-plus") }}Elegir fotos</button>
+    </div>
+    {# The real file inputs, hidden: the buttons above click them. A
+       styled <button> is reachable by keyboard and looks like the rest
+       of the app; a bare file input does neither. #}
+    <input type="file" accept="image/*" capture="environment" id="foto-camera-input" class="hidden">
+    <input type="file" accept="image/*" multiple id="foto-choose-input" class="hidden">
+    <p class="foto-picker-note" id="foto-picker-note">Hasta {{ max_fotos }} fotos por asado.</p>
+    {# One row per photo being uploaded: a small preview and its status.
+       aria-live so a screen reader hears "Lista" / "No se pudo subir". #}
+    <ul class="foto-uploads" id="foto-uploads" aria-live="polite"></ul>
+</div>
+
+<script>
+(function () {
+    const picker = document.getElementById("foto-picker");
+    const form = document.getElementById(picker.dataset.form);
+    const list = document.getElementById("foto-uploads");
+    const note = document.getElementById("foto-picker-note");
+    const MODE = picker.dataset.mode;
+    const MAX_FOTOS = parseInt(picker.dataset.max, 10);
+    const EXISTING = parseInt(picker.dataset.existing, 10);
+    // The longest side a photo is shrunk to, and the JPEG quality. ~2000px
+    // is sharp on any phone or laptop screen at roughly 300-500 KB.
+    const MAX_SIDE = 2000;
+    const JPEG_QUALITY = 0.82;
+
+    const queue = [];      // files waiting to upload, one at a time
+    let busy = false;      // an upload is in progress
+    let failures = 0;
+
+    // How many more photos this asado may get: the limit, minus what it
+    // has, what's already uploaded on this page, and what's queued.
+    function remaining() {
+        const uploaded = form.querySelectorAll('input[name="foto"]').length;
+        return MAX_FOTOS - EXISTING - uploaded - queue.length - (busy ? 1 : 0);
+    }
+
+    // 1. SHRINK. createImageBitmap with imageOrientation "from-image"
+    // applies the phone's rotation flag, so portrait photos stay upright
+    // once the metadata (where that flag lives) is gone. Returns null if
+    // this browser can't read the file; the original is used then.
+    async function shrink(file) {
+        try {
+            const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+            const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+            const width = Math.round(bitmap.width * scale);
+            const height = Math.round(bitmap.height * scale);
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+            if (bitmap.close) { bitmap.close(); }
+            const blob = await new Promise(function (resolve) { canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY); });
+            return blob;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    // 2 + 3. SIGN, then UPLOAD straight to Cloudinary. Returns the value
+    // of the hidden "foto" input: "public_id|version|signature|width|height".
+    async function upload(blob) {
+        const signRequest = new FormData();
+        signRequest.append("csrf_token", picker.dataset.csrf);
+        const signResponse = await fetch(picker.dataset.firmaUrl, { method: "POST", body: signRequest, credentials: "same-origin" });
+        if (!signResponse.ok) { throw new Error("signature " + signResponse.status); }
+        const params = await signResponse.json();
+
+        const uploadRequest = new FormData();
+        uploadRequest.append("file", blob, "foto.jpg");
+        ["api_key", "timestamp", "public_id", "transformation", "signature"].forEach(function (key) {
+            uploadRequest.append(key, params[key]);
+        });
+        const uploadResponse = await fetch(params.upload_url, { method: "POST", body: uploadRequest });
+        if (!uploadResponse.ok) { throw new Error("upload " + uploadResponse.status); }
+        const result = await uploadResponse.json();
+        return [result.public_id, result.version, result.signature, result.width, result.height].join("|");
+    }
+
+    // One row in the progress list. Built from DOM nodes and textContent,
+    // never innerHTML (CLAUDE.md: user-controlled text in JS never goes
+    // through innerHTML - a file name is chosen by the user).
+    function addRow(file) {
+        const row = document.createElement("li");
+        row.className = "foto-upload";
+        const preview = document.createElement("img");
+        preview.alt = "";
+        preview.src = URL.createObjectURL(file);
+        const status = document.createElement("span");
+        status.className = "foto-upload-status";
+        status.textContent = "En espera…";
+        row.append(preview, status);
+        list.append(row);
+        return { row: row, status: status };
+    }
+
+    async function processQueue() {
+        if (busy) { return; }
+        busy = true;
+        while (queue.length) {
+            const item = queue.shift();
+            item.ui.status.textContent = "Subiendo…";
+            try {
+                const shrunk = await shrink(item.file);
+                const value = await upload(shrunk || item.file);
+                const input = document.createElement("input");
+                input.type = "hidden";
+                input.name = "foto";
+                input.value = value;
+                form.append(input);
+                item.ui.status.textContent = "Lista";
+                item.ui.row.classList.add("is-done");
+                if (MODE === "create") { addRemoveButton(item.ui, input); }
+            } catch (error) {
+                failures += 1;
+                item.ui.status.textContent = "No se pudo subir";
+                item.ui.row.classList.add("is-failed");
+            }
+        }
+        busy = false;
+        // On an asado's page the photos are saved as soon as they're all
+        // up - there's nothing else on that form to fill in.
+        if (MODE === "asado") {
+            if (form.querySelectorAll('input[name="foto"]').length > 0) {
+                note.textContent = "Guardando…";
+                form.submit();
+            } else if (failures) {
+                note.textContent = "Ninguna foto se pudo subir. Revisá la conexión y probá de nuevo.";
+            }
+        }
+    }
+
+    // On the new-asado form, a finished photo can still be taken back
+    // before saving. (Its file stays on Cloudinary; cleanup_fotos.py
+    // finds files no asado points at.)
+    function addRemoveButton(ui, input) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "button-text foto-upload-remove";
+        button.textContent = "Quitar";
+        button.addEventListener("click", function () {
+            input.remove();
+            ui.row.remove();
+        });
+        ui.row.append(button);
+    }
+
+    function addFiles(fileList) {
+        let files = Array.from(fileList).filter(function (f) { return f.type.startsWith("image/") || f.name.match(/\.(heic|heif)$/i); });
+        const room = remaining();
+        if (files.length > room) {
+            files = files.slice(0, Math.max(0, room));
+            note.textContent = "Un asado puede tener como máximo " + MAX_FOTOS + " fotos: se suben solo las primeras " + files.length + ".";
+        }
+        files.forEach(function (file) { queue.push({ file: file, ui: addRow(file) }); });
+        processQueue();
+    }
+
+    [["foto-camera-button", "foto-camera-input"], ["foto-choose-button", "foto-choose-input"]].forEach(function (pair) {
+        const input = document.getElementById(pair[1]);
+        document.getElementById(pair[0]).addEventListener("click", function () { input.click(); });
+        input.addEventListener("change", function () {
+            addFiles(input.files);
+            input.value = "";  // so choosing the same photo again still fires "change"
+        });
+    });
+
+    // Don't let the new-asado form be saved while photos are still
+    // uploading: they'd be left out. Registered BEFORE _asado_form.html's
+    // double-submit guard (this partial is included earlier in the page),
+    // so that guard sees the cancellation and leaves its button alive -
+    // the same arrangement as _location_picker.html's check.
+    if (MODE === "create") {
+        form.addEventListener("submit", function (event) {
+            if (busy || queue.length) {
+                event.preventDefault();
+                alert("Esperá a que terminen de subir las fotos.");
+            }
+        });
+    }
+})();
+</script>

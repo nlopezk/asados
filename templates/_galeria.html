@@ -1,0 +1,143 @@
+{#
+_galeria.html - an asado's Galería: the photo grid, the full-screen
+viewer, and the picker to add more (issue #28). Included once, by
+view_asado.html, which passes `asado` and `fotos` (fotos.fotos_for()).
+
+THE GRID is square thumbnails (fotos.SIZES["thumb"]), each a <button>:
+it opens the viewer rather than going anywhere, so it isn't a link.
+loading="lazy" means a phone only downloads the tiles you scroll to.
+
+THE VIEWER is a native <dialog>: the browser handles Esc to close,
+keeps keyboard focus inside it while open, and puts it above
+everything (showModal). Prev/next buttons, the arrow keys, and a swipe
+on a phone move between photos. Built with DOM properties and
+textContent only, never innerHTML - "Subida por <name>" shows a member's
+display name, which is free text anyone can edit (the 2.1.0 stored-XSS
+lesson in CLAUDE.md).
+
+DELETING: the "Eliminar foto" button only exists for photos the viewer
+may delete - whoever added it, or an admin - decided right here in the
+template; delete_foto_route() checks the same rule again on the server,
+which is the check that counts.
+#}
+{% from "_icons.html" import icon %}
+<section class="galeria" id="galeria">
+    <h2 class="section-title">Fotos{% if fotos %} <span class="galeria-count">{{ fotos|length }}</span>{% endif %}</h2>
+
+    {% if fotos and fotos_enabled %}
+        <ul class="galeria-grid">
+            {% for foto in fotos %}
+                <li>
+                    <button type="button" class="galeria-tile" data-index="{{ loop.index0 }}"
+                            data-full="{{ foto_url(foto.public_id, 'full') }}"
+                            data-by="{{ foto.added_by_name or '' }}"
+                            data-at="{{ foto.added_at[:10] }}"
+                            {% if g.role == "admin" or foto.added_by == g.user_id %}data-delete="{{ url_for('delete_foto_route', asado_id=asado.id, foto_id=foto.id) }}"{% endif %}
+                            aria-label="Ver foto {{ loop.index }} de {{ fotos|length }}">
+                        <img src="{{ foto_url(foto.public_id, 'thumb') }}" alt="" loading="lazy" width="240" height="240">
+                    </button>
+                </li>
+            {% endfor %}
+        </ul>
+    {% elif fotos %}
+        {# Photo rows exist but this machine has no cloudinary.txt (a dev
+           PC with a copy of the live data, typically). #}
+        <p class="empty-note">Este asado tiene {{ fotos|length }} fotos, pero las fotos no están configuradas en este servidor.</p>
+    {% else %}
+        <p class="empty-note">Todavía no hay fotos de este asado.</p>
+    {% endif %}
+
+    {% if fotos_enabled %}
+        {% if fotos|length < max_fotos %}
+            {# Its own small form: the picker fills it with one hidden
+               input per uploaded photo and submits it when they're all up. #}
+            <form method="POST" action="{{ url_for('add_fotos_route', asado_id=asado.id) }}" id="fotos-form" class="galeria-add">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% set picker_mode = "asado" %}
+                {% set picker_form_id = "fotos-form" %}
+                {% set picker_existing = fotos|length %}
+                {% include "_foto_picker.html" %}
+            </form>
+        {% else %}
+            <p class="empty-note">Este asado ya tiene el máximo de {{ max_fotos }} fotos.</p>
+        {% endif %}
+    {% endif %}
+</section>
+
+{% if fotos and fotos_enabled %}
+<dialog class="foto-viewer" id="foto-viewer" aria-label="Foto">
+    <div class="foto-viewer-bar">
+        <span class="foto-viewer-counter" id="foto-viewer-counter"></span>
+        <button type="button" class="foto-viewer-close" id="foto-viewer-close">{{ icon("x", label="Cerrar") }}</button>
+    </div>
+    <div class="foto-viewer-stage">
+        <button type="button" class="foto-viewer-nav" id="foto-viewer-prev">{{ icon("chevron-left", label="Foto anterior") }}</button>
+        <img id="foto-viewer-img" alt="">
+        <button type="button" class="foto-viewer-nav" id="foto-viewer-next">{{ icon("chevron-right", label="Foto siguiente") }}</button>
+    </div>
+    <div class="foto-viewer-foot">
+        <span class="foto-viewer-meta" id="foto-viewer-meta"></span>
+        <form method="POST" id="foto-viewer-delete" class="hidden"
+              onsubmit="return confirm('¿Eliminar esta foto? No se puede deshacer.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="button-text button-danger">{{ icon("trash-2") }}Eliminar foto</button>
+        </form>
+    </div>
+</dialog>
+
+<script>
+(function () {
+    const viewer = document.getElementById("foto-viewer");
+    const img = document.getElementById("foto-viewer-img");
+    const counter = document.getElementById("foto-viewer-counter");
+    const meta = document.getElementById("foto-viewer-meta");
+    const deleteForm = document.getElementById("foto-viewer-delete");
+    const tiles = Array.from(document.querySelectorAll(".galeria-tile"));
+    let current = 0;
+
+    function show(index) {
+        current = (index + tiles.length) % tiles.length;  // wraps around at both ends
+        const tile = tiles[current];
+        img.src = tile.dataset.full;
+        img.alt = "Foto " + (current + 1) + " de " + tiles.length;
+        counter.textContent = (current + 1) + " / " + tiles.length;
+        // textContent, never innerHTML: the name is member-editable text.
+        meta.textContent = tile.dataset.by
+            ? "Subida por " + tile.dataset.by + " · " + tile.dataset.at
+            : tile.dataset.at;
+        if (tile.dataset.delete) {
+            deleteForm.action = tile.dataset.delete;
+            deleteForm.classList.remove("hidden");
+        } else {
+            deleteForm.classList.add("hidden");
+        }
+    }
+
+    tiles.forEach(function (tile, index) {
+        tile.addEventListener("click", function () { show(index); viewer.showModal(); });
+    });
+    document.getElementById("foto-viewer-prev").addEventListener("click", function () { show(current - 1); });
+    document.getElementById("foto-viewer-next").addEventListener("click", function () { show(current + 1); });
+    document.getElementById("foto-viewer-close").addEventListener("click", function () { viewer.close(); });
+    // A click on the dark backdrop (the dialog itself, not its contents) closes it.
+    viewer.addEventListener("click", function (event) { if (event.target === viewer) { viewer.close(); } });
+    viewer.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowLeft") { show(current - 1); }
+        if (event.key === "ArrowRight") { show(current + 1); }
+    });
+    // SWIPE on a phone: a mostly-horizontal finger movement of 50px or more.
+    let touchX = null, touchY = null;
+    viewer.addEventListener("touchstart", function (event) {
+        touchX = event.touches[0].clientX;
+        touchY = event.touches[0].clientY;
+    }, { passive: true });
+    viewer.addEventListener("touchend", function (event) {
+        if (touchX === null) { return; }
+        const dx = event.changedTouches[0].clientX - touchX;
+        const dy = event.changedTouches[0].clientY - touchY;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) { show(current + (dx < 0 ? 1 : -1)); }
+        touchX = null;
+    }, { passive: true });
+})();
+</script>
+{% endif %}

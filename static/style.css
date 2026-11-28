@@ -107,6 +107,11 @@
     --color-success-bg: var(--brasa-verde-claro);
     --color-success-border: #B9CBBB;
     --color-success-text: var(--brasa-verde);       /* 8.0:1 on Verde claro */
+    /* The photo viewer's backdrop (issue #28): photos are looked at on
+       dark, like any photo viewer, so their colours aren't washed out
+       by the cream page. Nogal is the brand's dark; its text is
+       Pergamino (--color-on-accent), 13.4:1. */
+    --color-photo-backdrop: var(--brasa-nogal);
 
     /* ---- FONTS (BRAND.md section 4) ---- */
     --font-title: 'Besley', Georgia, Rockwell, serif;                          /* titles, numbers, rankings */
@@ -3185,6 +3190,283 @@ body > main {
 
     .calendar-month {
         min-width: 5.5em;
+    }
+}
+
+/* =====================================================================
+   PHOTOS (issue #28) - the home card's Portada, an asado's Galería,
+   the photo viewer and the picker. Placed BEFORE the touch/phone
+   section on purpose: that section has the last word for phones.
+   ===================================================================== */
+
+/* Small helpers these templates use. */
+.empty-note {
+    color: var(--color-text-muted);
+    font-size: var(--text-s);
+}
+
+.label-optional {
+    color: var(--color-text-muted);
+    font-family: var(--font-ui);
+    font-size: var(--text-s);
+    font-weight: 400;
+}
+
+/* --- The Portada on a home card -------------------------------------
+   COMPUTER (default): the card becomes a two-column grid, the photo a
+   square in the right column spanning the card's height, everything
+   else stacked in the left column as before. The phone layout (a wide
+   strip under the title) is in the 480px block below.
+   "span 12" just means "every row there is": a card has at most about
+   seven children, and spare spanned rows are empty and take no space. */
+.asado-card-with-photo {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+}
+
+.asado-card-with-photo > * {
+    grid-column: 1;
+}
+
+.asado-card-with-photo > .asado-card-photo {
+    grid-column: 2;
+    grid-row: 1 / span 12;
+    align-self: start;
+}
+
+.asado-card-photo {
+    position: relative;   /* anchors the photo count in its corner */
+    display: block;
+    width: 120px;
+    height: 120px;
+    border-radius: var(--radius-m);
+    overflow: hidden;     /* clips the image to the rounded corners */
+    background: var(--color-surface-alt);  /* what shows while it loads */
+}
+
+.asado-card-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;    /* fill the box, crop the overflow - never stretch */
+}
+
+/* The photo count, on a dark pill so it reads over any photo. */
+.asado-card-photo-count {
+    position: absolute;
+    right: 6px;
+    bottom: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-photo-backdrop);
+    color: var(--color-on-accent);
+    font-size: var(--text-xs);
+    font-weight: 600;
+}
+
+.asado-card-photo-count .icon {
+    width: 1em;
+    height: 1em;
+}
+
+/* --- The Galería on an asado's page --------------------------------- */
+.galeria {
+    margin: 22px 0;
+}
+
+.galeria-count {
+    color: var(--color-text-muted);
+    font-family: var(--font-ui);
+    font-size: var(--text-s);
+    font-weight: 400;
+}
+
+/* auto-fill + minmax: as many ~110px columns as fit, so the grid needs
+   no breakpoint - about 3 across on a phone, 7 on a desktop. */
+.galeria-grid {
+    list-style: none;
+    padding: 0;
+    margin: 8px 0 12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 6px;
+}
+
+.galeria-tile {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;      /* always square, whatever the photo's shape */
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-s);
+    overflow: hidden;
+    background: var(--color-surface-alt);
+    cursor: zoom-in;
+}
+
+.galeria-tile img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.galeria-tile:hover img {
+    opacity: 0.88;
+}
+
+/* --- The photo viewer (dialog) ---------------------------------------
+   Takes the whole screen. display:flex only when [open] - a closed
+   dialog must stay display:none, which is the browser's own default. */
+.foto-viewer {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;       /* phones: the visible height, not counting the browser's own bars */
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: var(--color-photo-backdrop);
+    color: var(--color-on-accent);
+}
+
+.foto-viewer[open] {
+    display: flex;
+    flex-direction: column;
+}
+
+.foto-viewer::backdrop {
+    background: var(--color-photo-backdrop);
+}
+
+.foto-viewer-bar,
+.foto-viewer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    font-size: var(--text-s);
+}
+
+.foto-viewer-stage {
+    flex: 1;
+    min-height: 0;        /* lets the image shrink to fit instead of overflowing */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 8px;
+}
+
+.foto-viewer-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    min-width: 0;
+    object-fit: contain;  /* the whole photo, never cropped, in the viewer */
+}
+
+/* The viewer's buttons sit on the dark backdrop, so they get the
+   on-dark colours instead of the page's button styling. */
+.foto-viewer button,
+.foto-viewer .button-danger {
+    background: transparent;
+    border: none;
+    color: var(--color-on-accent);
+}
+
+.foto-viewer-nav,
+.foto-viewer-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;      /* a comfortable fingertip target */
+    min-height: 44px;
+    border-radius: var(--radius-pill);
+}
+
+.foto-viewer-nav:hover,
+.foto-viewer-close:hover {
+    background: color-mix(in srgb, var(--color-on-accent) 15%, transparent);
+}
+
+.foto-viewer-nav .icon,
+.foto-viewer-close .icon {
+    width: 1.6em;
+    height: 1.6em;
+}
+
+/* --- The picker ----------------------------------------------------- */
+.foto-picker-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* "Tomar foto" is for phones: a computer (a precise pointer, a mouse)
+   has no camera to jump straight to, so it gets just "Elegir fotos". */
+@media (pointer: fine) {
+    .foto-camera-button {
+        display: none;
+    }
+}
+
+.foto-picker-note {
+    color: var(--color-text-muted);
+    font-size: var(--text-s);
+    margin: 6px 0 0;
+}
+
+.foto-uploads {
+    list-style: none;
+    padding: 0;
+    margin: 8px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.foto-upload {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 84px;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    text-align: center;
+}
+
+.foto-upload img {
+    width: 84px;
+    height: 84px;
+    object-fit: cover;
+    border-radius: var(--radius-s);
+    background: var(--color-surface-alt);
+}
+
+.foto-upload.is-done .foto-upload-status {
+    color: var(--color-success-text);
+}
+
+.foto-upload.is-failed .foto-upload-status {
+    color: var(--color-error-text);
+}
+
+/* --- Phones: the Portada becomes a wide strip under the title -------- */
+@media (max-width: 480px) {
+    .asado-card-with-photo {
+        display: block;
+    }
+
+    .asado-card-photo {
+        width: 100%;
+        height: 120px;
+        margin: 8px 0;
     }
 }
 
