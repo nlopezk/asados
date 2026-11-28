@@ -17,6 +17,41 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.0.0] - 2026-11-28
+**The app is now Brasa.** A new name and a whole new look, following the
+brand guide the committee approved (`docs/brand/BRAND.md`). Nothing about
+your data, points or standings changes, and there are no database
+changes in this release: the migrations all report "already present".
+After the update, refresh once with Ctrl+Shift+R (or pull down on the
+phone) if the page still looks dark.
+
+### Added
+- **The Brasa brand guide** in the repo: colours, fonts, logo rules and
+  the logo files themselves (#22).
+
+### Changed
+- **New name: Brasa.** Browser tabs say "Resumen – Brasa", the login
+  page shows the full Brasa logo, and the footer reads "Brasa · v3.0.0".
+  An asado is still an asado: "Añadir Asado", "Base de Asados" and the
+  rest keep their names. The web address stays the same (#23).
+- **A light look.** Cream pages and cards, dark brown text, burgundy
+  titles and links, and the green "Añadir Asado" as before. New fonts:
+  Besley for titles and numbers, Libre Franklin for everything else.
+  Built to be readable outdoors, at the grill.
+- **The header** is burgundy with the Brasa "B" and your group's name;
+  the page you're on is marked in a light leather colour. Same links,
+  same ☰ menu on phones.
+- **New browser-tab icon:** the Brasa "B".
+- **Everyone has a new colour** (the dot next to your name and your line
+  in the Resumen chart). The old colours were made for the dark
+  background and several were hard to see on the light one.
+- **The cow** in the asado form is burgundy now, and the cuts you pick
+  light up in leather.
+- **Messages** (saved, error) always show an icon; errors are burgundy
+  instead of red.
+- **Stat numbers on profiles** are bigger and bolder.
+
+
 ## [2.2.1] - 2026-11-14
 No database changes in this release: the migrations all report "already
 present".
