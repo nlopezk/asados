@@ -22,11 +22,17 @@ a page follows `docs/brand/BRAND.md` (the "Brasa" identity, approved by
 the committee in Nov 2026; decision in
 `docs/adr/0002-brasa-brand-is-the-target-visual-system.md`). Logo
 masters are in `docs/brand/logo/`: use those SVGs and never redraw the
-logo or type "BRASA" in a font. Two things to keep straight:
-- **The live app doesn't use the brand yet.** `static/style.css` is
-  still the 2.1.0 palette described under "Visual design" below. Moving to Brasa is its own issue. Don't restyle pages
-  piecemeal inside an unrelated PR; in one, keep the current look and
-  just don't add anything that contradicts BRAND.md.
+logo or type "BRASA" in a font. **Brasa is live since 3.0.0** (issue
+#23) - see "Brasa (3.0.0)" under Architecture for how it was applied
+and what was decided along the way. Things to keep straight:
+- **Brasa is the app's NAME; an asado is the activity** (GLOSSARY.md).
+  The tab title, the login logo and the footer say Brasa; "Añadir
+  Asado", "Base de Asados" etc. stay. The URL and the repo are still
+  `asados` - renaming those was deliberately left out.
+- **The app serves byte-identical copies of the masters** from
+  `static/brand/` (Flask doesn't serve `docs/`). Copy a file over when
+  the committee updates it; never edit either. The smoke test compares
+  them byte for byte.
 - **New colors and sizes still go through `:root` variables.**
   BRAND.md's contrast table decides which text may sit on which
   background. Burdeo is the brand color and marks what's active; Cuero
@@ -280,17 +286,15 @@ is what made the rest of the app responsive almost for free; keep
 using that pattern rather than fixed widths.
 
 **The navbar has two presentations from ONE set of links: a
-horizontal row above 1240px, a "☰" dropdown at/below it.** Previously
+horizontal row above 1260px, a "☰" dropdown at/below it.** Previously
 there was only the row, and below ~1025px it wrapped into a two- and
 three-row clump of pills — measured at **216px tall on a 375px phone
 (≈31% of the visible screen, ≈38% at 320px) before any content
-appeared at all**; it's 67px now in both presentations (the single-row
-height ticked up from 63px to 67px somewhere along the way — a small,
-harmless rendering-metrics shift, not a regression; re-measured and
-confirmed clean either way). The links exist exactly once in
+appeared at all**; it's 57.5px since Brasa (3.0.0's fonts; 67px
+before). The links exist exactly once in
 `base.html` (a phone-only duplicate menu would be a second place to
 forget when adding a section); `.nav-toggle` + the
-`@media (max-width: 1240px)` block in style.css do all the switching,
+`@media (max-width: 1260px)` block in style.css do all the switching,
 and `toggleNav()` in `base.html` only ever toggles a single `.open`
 class.
 
@@ -329,15 +333,25 @@ Three things here are load-bearing and easy to undo by accident:
   row down to 1228px with any name), and the breakpoint is that worst
   case plus ~20px for font-rendering differences between browsers/OSes
   — 1250px. **2.1.0's quiet navbar re-measured to 1218px with the
-  longest name, so it's 1240px now** (the icons ate roughly what
-  dropping the pill padding saved). Left at an old number, every width between the new
+  longest name, so it became 1240px** (the icons ate roughly what
+  dropping the pill padding saved). **Brasa (3.0.0) moved it to
+  1260px**: new fonts, and the GROUP's name now sits in the header
+  next to the B, capped at `15ch` (`.nav-group-name`) for the same
+  reason the username is capped. Measured: one clean row down to
+  1240px with the longest display name AND longest group name. An
+  18ch/18px name pushed it past 1300px, which would have cost 1280px
+  laptops the one-row navbar - hence the tighter cap. **Watch for a
+  label wrapping INSIDE its link**: at 18ch the navbar still measured
+  "one row" (77px, under the old 80px check) while "Añadir Asado" had
+  broken onto two lines; the sweep now also requires every link to be
+  the same height. Left at an old number, every width between the new
   and old breakpoints would have silently gone back to the squeezed,
   wrapping navbar this was built to eliminate. **If you add, remove, or
   rename a nav link, re-measure and update the number** — measure with
   the media query neutralised and a name LONGER than the cap, then add
-  the margin; don't eyeball it. This has now needed correcting three
+  the margin; don't eyeball it. This has now needed correcting four
   times. `smoke_test.py --browser` reads the number from style.css and
-  checks both sides of it with a worst-case name. It is
+  checks both sides of it with a worst-case display name and group name. It is
   also deliberately unrelated to the app's other 480px breakpoint,
   which answers "is this a phone?" (right question for stacking form
   rows), not "do these links still fit?".
@@ -380,8 +394,10 @@ e.g. `/asado/<id>`. "Salir" never gets `.nav-current`: it's an action
 that ends the session, not a section you're "in", so highlighting it
 would be misleading regardless of the current route.
 
-The highlight itself is a `box-shadow: inset 0 -Npx 0 0 var(--color-gold)`
-underline, not a background-color change — `:hover` already uses
+The highlight itself is a `box-shadow: inset 0 -Npx 0 0
+var(--color-highlight-on-accent)` underline (Cuero Crudo since 3.0.0,
+and the current link's text turns Cuero too - BRAND.md's "current
+section in Cuero"; it was brass/gold before), not a background-color change — `:hover` already uses
 background-color for its own feedback, so reusing it for "current" too
 would have made a hovered-but-not-current link look identical to a
 resting current one. `box-shadow` over `border-bottom` specifically
@@ -1051,11 +1067,12 @@ hover and selected would otherwise be two similar reds telling two
 different stories. Same "never rely on colour alone" rule as the
 per-user colour dots.
 
-**`--color-gold` is deliberately NOT used here** despite being the
-obvious "highlight" colour. CLAUDE.md's own design note keeps it to
-the navbar (its brass rail and the current-page underline) and the
-short rule above the footer, following the colour book's warning that
-overusing gold cheapens it.
+**Since Brasa (3.0.0) the cow is a burgundy animal** with the cuts
+ruled on in Pergamino, a lighter burgundy on hover, and selected cuts
+filled Cuero Crudo with a Nogal outline (Cuero on Burdeo is one of
+BRAND.md's approved pairs, and the same colour marks the current page
+in the navbar). On the old dark theme it was a wood-brown animal that
+hovered to burgundy; a pale animal on the cream page would barely show.
 
 **The regions are deliberately NOT focusable.** 31 tab stops would be
 a miserable way through this form and would buy nothing: the dropdown
@@ -1733,22 +1750,25 @@ already is in `_location_picker.html` — a pin never silently changes
 behavior later, unlike Flatpickr's always-latest include on the home
 page.
 
-**The palette is the dataviz skill's own documented default categorical
-hues, dark-surface column, completely UNCHANGED** — not because
-inventing a walnut-themed palette wasn't considered, but because the
-validator (`validate_palette.js --mode dark --surface "#453524"`, this
-app's actual `--color-surface`, not the skill's own near-black
-reference surface) already passes every hard gate at that exact
-surface color: lightness band, chroma floor, the adjacent-pair CVD
-separation that applies to a LINE chart or a column of swatches in a
-list (ΔE 8.4 — a scatter/bubble chart would need the much stricter
-all-pairs gate instead, which this palette's full 8 slots do NOT
-clear), and the normal-vision floor. Two slots (magenta `#d55181`,
-green `#008300`) land under the 3:1 contrast-vs-surface floor — legal
-only WITH secondary encoding, which is why color never stands alone
-anywhere it's used: the chart backs it with a legend, a unified hover
-tooltip, AND direct end-of-line name labels; the table/home-page
-swatches always sit directly beside the person's name, never replacing
+**The palette was REPLACED for Brasa (3.0.0).** It used to be the
+dataviz skill's default dark-surface hues, validated on the walnut
+cards; on the cream Pergamino page four of its eight slots fell under
+3:1 (yellow and violet 2.6:1). The new eight (blue, orange, slate,
+ochre, teal, violet, magenta, green - see the comment above
+`USER_COLOR_PALETTE`) are darker and slightly earthy, every slot
+>= 3.86:1 on Pergamino and >= 4.28:1 on Papel, none close to the brand
+burgundy, and their ORDER was searched over every permutation to
+maximise the worst NEIGHBOURING difference (ΔE >= 30 for normal,
+deutan, protan and tritan vision) - the gate that matters for a line
+chart or a list of swatches. Everyone's colour changed with it (agreed
+with the user: nobody was attached to theirs). The dataviz validator
+script isn't installed on the dev machine; the checks were run with a
+small script (WCAG contrast + CIELAB distance under Machado 2009 CVD
+simulation), and the smoke test's brand section keeps the 3:1 floor
+enforced. Color still never stands alone anywhere it's used: the chart
+backs it with a legend, a unified hover tooltip, AND direct end-of-line
+name labels; the table/home-page swatches always sit directly beside
+the person's name, never replacing
 it. Colors are assigned by `get_user_color(user_id)` — `(user_id - 1)
 % 8` into `USER_COLOR_PALETTE` (app.py, originally named for the chart
 alone; see "One color per user, everywhere" below for why it's now
@@ -2375,8 +2395,68 @@ formula's math or shape in JavaScript.
 from this source file (edited by the developer), never from user
 input submitted through a web form.
 
-### Visual design: "old money Texas classic", informed by a real book
-`static/style.css` targets a specific look — walnut-wood browns and
+### Brasa (3.0.0) — the live look, and what was decided applying it
+Issue #23 moved the whole app to `docs/brand/BRAND.md` in one change, as
+ADR 0002 asked (no page-by-page restyling). Decided with the user in a
+design session; the rule of thumb throughout was "BRAND.md wins". The
+two sections after this one ("Visual design" and "UI refresh (2.1.0)")
+are the HISTORY of the dark theme it replaced - their reasoning about
+type tokens, radii, icons and link underlines still holds, their
+colours and fonts don't.
+
+- **Light only, for now.** Pergamino page, Papel cards, Nogal text,
+  Burdeo for titles, links, primary buttons and what's active, Verde
+  Potrero only for "Añadir Asado" and success. No dark mode (the user's
+  call: "light only for now"); `color-scheme: light` in `:root`.
+- **Two layers in `:root`**: `--brasa-*` are BRAND.md's colours
+  verbatim (the smoke test compares them to BRAND.md's table), and the
+  `--color-*` ROLES point at them. Rules only ever use roles. New roles
+  in 3.0.0: `--color-border-strong` (Ceniza oscura: inputs and buttons,
+  because Gris Ceniza is 1.3:1 on cream - fine for a divider, invisible
+  as the edge of a field), `--color-on-accent` (Pergamino text on
+  burgundy/green fills, replacing `white`), `--color-highlight-on-accent`
+  (Cuero, only ever drawn on burgundy). `--color-gold` is gone.
+- **No hex colours outside `:root`** - the smoke test enforces it.
+  Message icons are a CSS mask, so their data-URI SVG carries no colour.
+- **No gold, no red.** The navbar's brass rail was removed; the
+  current-page underline and text are Cuero; the footer rule is
+  Ceniza. Errors are Burdeo on Burdeo claro and ALWAYS carry an icon
+  (a CSS `::before` on `.error-message`/`.success-message`, drawn once
+  rather than in ten templates), because burgundy also means "link".
+- **The header is the B + the group's name, NOT B + "BRASA".** The plan
+  said B + BRASA logotype, but BRAND.md forbids building a horizontal
+  version of the logo, and two logo files side by side is one. Its own
+  header pattern is "isotipo + group name or page title". So the app
+  name lives on the login page (the full stacked logo), in the tab
+  title ("Resumen – Brasa"), the favicon and the footer ("Brasa ·
+  vX"), which no longer repeats the group name.
+- **Logos are `<img>`s of the masters**, from `static/brand/` (copies of
+  `docs/brand/logo/`, byte-identical, smoke-tested). `_brand.html`'s
+  `brand_mark()` is now the Cuero isotipo; `static/favicon.svg` is the
+  Pergamino isotipo path, unchanged, translated onto a Burdeo square at
+  50% height (BRAND.md's app-icon rule) - regenerate it from the master
+  if the logo changes.
+- **Fonts**: Besley 700/800/900 for titles and numbers, Libre Franklin
+  400/600/700 + a real 400 italic (the login quote) for everything
+  else, as `--font-title`/`--font-ui`. Besley's default digits are
+  old-style (a short "0"), so titles and stat numbers set
+  `font-variant-numeric: lining-nums`. Plotly reads `--font-ui` too.
+- **Type scale = BRAND.md's** (12/13/16/18/28 + a new `--text-3xl` 40px
+  for stat numbers in Besley Black). 24px (`--text-xl`) stays for the
+  meat icons. The user compared it against the 2.1.0 sizes on the same
+  Brasa pages before keeping it.
+- **Per-user colours were replaced** (see "Resumen's chart"); the
+  Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
+  Plotly gives those buttons one text colour for every state, and Nogal
+  on Burdeo is 1.4:1. Its toolbar is transparent with the page's colours.
+- **The navbar breakpoint is 1260px** (re-measured; see the navbar
+  notes for the 15ch group-name cap and why).
+- **Out of scope, on purpose, each its own issue**: the bottom menu
+  (#24), podium medals/leader section (#25), selectable icon circles on
+  the asado form (#26). Renaming the URL/repo was also left out.
+
+### Visual design (HISTORY, the dark theme until 2.2.1): "old money Texas classic", informed by a real book
+Until 3.0.0, `static/style.css` targeted a specific look — walnut-wood browns and
 leather tones for backgrounds/surfaces, a burgundy/scarlet red as the
 accent, a muted brass/gold used sparingly for trim. This wasn't
 invented from a mood board: it was revised after actually studying
@@ -2418,7 +2498,7 @@ legibility — both loaded from Google Fonts in `base.html` (same CDN
 pattern as Leaflet), with system-font fallbacks if that CDN is
 unreachable.
 
-### UI refresh (2.1.0) — one visual system
+### UI refresh (2.1.0) — one visual system (structure still current; colours/fonts superseded by Brasa)
 From a full look-and-feel review, every item approved by the user (and
 previewed on a branch first). The palette and both fonts were kept on
 purpose; what changed is CONSISTENCY:
@@ -2451,7 +2531,7 @@ purpose; what changed is CONSISTENCY:
   🔥 emoji logo; also the browser-tab icon.
 - **Quiet navbar** (text links + icons, brass underline for the
   current page, green "Añadir Asado" the only filled item, an account
-  group at the end) — breakpoint re-measured to 1240px, see above.
+  group at the end) — breakpoint re-measured to 1240px (1260px since Brasa), see above.
 - **Per-page tab titles** via `{% block title %}` (base.html renders
   "<page> – Asados").
 - **Layout:** the login page is a centred card with the brand and the
@@ -2466,7 +2546,7 @@ purpose; what changed is CONSISTENCY:
   `.navbar-right` — that would beat the phone menu's media query (the
   source-order bug recorded in the navbar notes).
 
-**Two different reds, on purpose**: `--color-accent` (deep burgundy)
+**Two different reds, on purpose** (dark theme only - on Brasa's cream page both roles point at Burdeo, see "Brasa (3.0.0)"): `--color-accent` (deep burgundy)
 is for FILLS — navbar, primary/secondary button backgrounds — where
 white/cream text sits on top of it, so the fill itself can be dark.
 `--color-accent-text` (a brighter brick-red, closer to the book's

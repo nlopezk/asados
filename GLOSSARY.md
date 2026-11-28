@@ -1,9 +1,21 @@
-# Asados
+# Brasa
 
 A friend group's record of the asados they hold together: who came, what
 was cooked and how, and the points each participant earned for it.
 
 ## Language
+
+### The app and the activity
+
+**Brasa**:
+The app's name and brand: what the app calls itself and what its logo
+says.
+_Avoid_: Asados (as the app's name), Asados App, la app de asados
+
+**Asado**:
+One gathering where the group cooks and eats together, which the app
+records and scores. Always the activity, never the app.
+_Avoid_: evento, juntada, BBQ
 
 ### An asado's status
 

@@ -16,3 +16,13 @@ The committee approved a visual identity for the app, "Brasa" (manual v2.0, Nove
 - The brand keeps the app's burgundy and its green "Añadir Asado", so the migration is mostly lighter surfaces, new fonts and the header in burgundy.
 - Open for the migration: re-validating the per-user chart palette on a light surface, and whether to adopt the bottom menu that BRAND.md proposes (a navigation change).
 - Pantone references are not defined yet. They get chosen with the printer for merchandise and don't affect the app.
+
+## Applied in 3.0.0 (issue #23)
+
+The migration shipped as planned, in one change. Decisions taken while applying it:
+
+- **Brasa is the app's name**, not only its look: the tab title, the login logo and the footer say Brasa. "Asado" stays the word for the activity (see `GLOSSARY.md`). The URL and the repository keep the name `asados`; renaming those is a separate, bigger decision.
+- **Light only, for now.** No dark mode; one theme to keep within the contrast table.
+- **The header is the B plus the group's name**, as BRAND.md's header pattern says, not the B next to the BRASA logotype: two logo files side by side would be the horizontal version BRAND.md forbids.
+- **The per-user colours were replaced** with a palette checked for the cream page (the old one was built for the dark surface). Everyone's colour changed.
+- The bottom menu, the podium medals and the selectable icon circles stayed out, as their own issues (#24, #25, #26).

@@ -159,22 +159,27 @@ RESUMEN_DEFAULT_DIRECTION = "desc"
 #
 # This is a CATEGORICAL palette (identity: which user), 8 fixed hues in
 # a fixed order — never generated, never reassigned by row position.
-# These are the dataviz skill's own documented default categorical
-# hues (dark-surface column), used UNCHANGED: run against this app's
-# actual chart/card surface (--color-surface, the walnut/leather
-# #453524 cards use) rather than the skill's own near-black reference
-# surface, they still clear every hard gate — lightness band, chroma
-# floor, CVD separation (adjacent ΔE 8.4 — the relevant gate for a line
-# chart or a column of swatches in a list, where only NEIGHBOURING
-# entries are ever compared side by side; a scatter/bubble chart, where
-# any two dots can end up adjacent, would need the much stricter
-# all-pairs gate instead, which this palette's full 8 slots do NOT
-# clear), and the normal-vision floor. Two slots (magenta, green) land
-# under the 3:1 contrast floor against that surface — legal only WITH
-# secondary encoding, which is why every place this color appears also
-# shows the person's NAME right next to the swatch, never a color
-# standing alone as the only identifier. See CLAUDE.md's "Resumen's
-# chart" section for the full validation run this palette came from.
+# REDONE FOR THE LIGHT BRASA THEME (3.0.0, issue #23). The old palette
+# (the dataviz skill's dark-surface hues) was validated on the walnut
+# cards; on Brasa's cream Pergamino (#F3EBDC) four of its eight slots
+# fell under the 3:1 contrast floor (yellow and violet 2.6:1). These
+# eight are darker, slightly earthy versions chosen for the cream page,
+# checked with a small script (contrast + CIELAB distance, also under
+# simulated colour blindness, Machado 2009):
+#   - every slot is at least 3.86:1 on Pergamino and 4.28:1 on Papel
+#     (#FBF7EF, the cards), so no slot needs the "legal only with a
+#     name beside it" exception the old palette needed for two slots;
+#   - none is close to the brand burgundy (#6B1D1A), which marks
+#     "active" in the UI and must not read as a person;
+#   - the ORDER was searched (all 5040 orderings after blue) to maximise
+#     the worst difference between NEIGHBOURING slots - the gate that
+#     matters for a line chart or a list of swatches: ΔE >= 30 between
+#     every adjacent pair for normal, red-green (deutan, protan) and
+#     blue-yellow (tritan) colour vision. Non-adjacent pairs can still be
+#     close under colour blindness (orange/ochre/green), which is why a
+#     colour still never stands alone: the name is always beside it.
+# People's colours changed with this (agreed: nobody was attached to
+# theirs). Re-run the same checks if the page colour changes again.
 #
 # Indexed by (user_id - 1) % 8 in get_user_color() below, NOT by row/
 # sort position — "color follows the entity, never its rank" (dataviz
@@ -186,14 +191,14 @@ RESUMEN_DEFAULT_DIRECTION = "desc"
 # ever grows past 8 active accounts, not something to silently patch
 # by generating a 9th hue.
 USER_COLOR_PALETTE = [
-    "#3987e5",  # 1 blue
-    "#d95926",  # 2 orange
-    "#199e70",  # 3 aqua
-    "#c98500",  # 4 yellow
-    "#d55181",  # 5 magenta
-    "#008300",  # 6 green
-    "#9085e9",  # 7 violet
-    "#e66767",  # 8 red
+    "#2f6db5",  # 1 blue     4.5:1 on Pergamino
+    "#c0561c",  # 2 orange   3.9:1
+    "#5d6b78",  # 3 slate    4.6:1
+    "#9a6d00",  # 4 ochre    3.9:1
+    "#11806a",  # 5 teal     4.1:1
+    "#6c55c2",  # 6 violet   4.8:1
+    "#b3367a",  # 7 magenta  4.8:1
+    "#4f7f1f",  # 8 green    4.0:1
 ]
 
 

@@ -8,13 +8,16 @@
 
 {% block content %}
 {# The login CARD (UI refresh, 2.1.0): the first screen anyone sees,
-   so it gets the brand mark, a narrow centred card and the Indio quote
+   so it gets the brand, a narrow centred card and the Indio quote
    as an epigraph - instead of a form stretched across an empty page.
-   The <h1> is still "Iniciar Sesión" (screen readers announce it), the
-   brand wordmark above it is decoration. #}
-{% from "_brand.html" import brand_mark %}
+   BRASA (3.0.0): the brand here is the FULL logo (B + BRASA) in Burdeo
+   on the cream card - BRAND.md's preferred combination, and the one
+   place in the app with room for the whole logo (the header only has
+   room for the B). It's the master file from docs/brand/logo/, copied
+   unchanged to static/brand/. alt="Brasa" because, unlike the header's
+   B, nothing else on this page says the app's name. #}
 <div class="login-card">
-    <div class="login-brand">{{ brand_mark() }}<span class="login-wordmark">Asados</span></div>
+    <div class="login-brand"><img class="login-logo" src="{{ url_for('static', filename='brand/brasa-logo-burdeo.svg') }}" alt="Brasa" width="150" height="150"></div>
     <h1>Iniciar Sesión</h1>
 
     {% if error %}

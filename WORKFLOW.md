@@ -37,6 +37,7 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Build a feature or fix a bug | [3](#3-make-a-change-with-claude) |
 | Check that nothing broke | [4](#4-check-review-debug-improve) |
 | Review, debug or improve the code, app or schema | [4.3](#43-review-is-this-code-right) |
+| Change how something looks, or put in a new logo from the committee | [4.8](#48-changing-how-it-looks-the-brasa-brand) |
 | Change the database (new table/column) | [5](#5-changing-the-database-shape) |
 | Save my work without releasing | [6](#6-save-your-work-commit-without-a-release) |
 | Put a new version on the live site | [7](#7-release-and-deploy) |
@@ -264,6 +265,18 @@ After the fix, run `/mattpocock-skills:retro` in the same session (3.4).
 | After building an issue | `/mattpocock-skills:code-review since <last tag>`, then `/mattpocock-skills:retro` |
 | Before a release | `/security-review` if login, tokens, forms or file paths changed. `/release` runs the full smoke test itself. |
 | Every few weeks | `/mattpocock-skills:improve-codebase-architecture` and `compare_schema.py` |
+
+### 4.8 Changing how it looks (the Brasa brand)
+
+The app follows `docs/brand/BRAND.md` (colours, fonts, logo). Since 3.0.0
+it's live, so any visual change is checked against it.
+
+| I want to... | Do |
+|---|---|
+| Change a colour, font or size | Ask Claude, and say "following BRAND.md". Colours go through the variables at the top of `static/style.css`, never a colour code in a rule. The smoke test (4.1) fails if one slips in. |
+| Put in a NEW logo the committee sent | Put the new SVGs in `docs/brand/logo/` (same file names), then copy the ones the app uses over the copies in `static/brand/` (**PowerShell**): `Copy-Item docs\brand\logo\brasa-isotipo-cuero.svg, docs\brand\logo\brasa-logo-burdeo.svg static\brand\`. Then ask Claude to rebuild `static/favicon.svg` from the new B. The smoke test checks the copies are identical to the masters. |
+| Check a change at phone and desktop size | `python .claude/skills/smoke-test/smoke_test.py --browser` (PowerShell): it prints a folder of screenshots at 375px and 1600px. |
+| Change the navbar (add/remove/rename a link) | Tell Claude: the navbar's breakpoint (1260px) must be **re-measured**, not guessed. |
 
 ---
 

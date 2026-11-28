@@ -16,27 +16,27 @@
     <!-- theme-color: tints the phone browser's own address bar to match
          the navbar's burgundy, so the app reads as one surface instead
          of sitting under a white or grey browser strip (UI review, 2.1.0). -->
-    <meta name="theme-color" content="#6e2020">
+    <meta name="theme-color" content="#6B1D1A">
     <!-- One title PER PAGE (UI refresh, 2.1.0): each page fills the
          "title" block with its own name (e.g. "Resumen"), so browser
          tabs, history and bookmarks say which page they are instead of
-         eleven identical "Asados App" entries. -->
-    <title>{% block title %}{% endblock %}{% if self.title() %} – {% endif %}Asados</title>
-    <!-- The browser-tab icon: the brand flame (see _brand.html). An SVG
-         favicon stays sharp at any size; every current browser takes one. -->
+         eleven identical entries. "Brasa" is the app's NAME since 3.0.0
+         (GLOSSARY.md: Brasa is the app, an asado is the activity). -->
+    <title>{% block title %}{% endblock %}{% if self.title() %} – {% endif %}Brasa</title>
+    <!-- The browser-tab icon: the Brasa B in Pergamino on a Burdeo
+         square (BRAND.md, "App icon and favicon"). An SVG favicon stays
+         sharp at any size; every current browser takes one. -->
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-    <!-- Google Fonts: EB Garamond (headings — a classic, restrained
-         serif in the Garamond tradition, chosen after studying "The
-         Designer's Dictionary of Color" for its own heading/body
-         typeface: a moderate-contrast transitional serif, not a
-         quirky display font) + Inter (body/UI text — clean and
-         highly legible, still needed for forms/tables at small
-         sizes). Loaded from Google's CDN like Leaflet already is
-         elsewhere in this app, so it just needs the visitor's own
-         internet connection. -->
+    <!-- Google Fonts: the two Brasa fonts (BRAND.md section 4), both
+         free under the SIL Open Font License. Besley (a Clarendon
+         revival, like old poster lettering) for titles and numbers, in
+         its heavy weights only - Bold 700, ExtraBold 800, Black 900.
+         Libre Franklin for everything you read or tap: 400/600/700, plus
+         a real 400 italic for the login page's quote (without it the
+         browser fakes an italic by slanting the upright letters). -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Besley:wght@700;800;900&family=Libre+Franklin:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
     <!-- ?v={{ version }} busts the browser's cache on every release —
          without it, a returning visitor's browser can keep serving an
          OLD cached style.css indefinitely (no explicit Cache-Control
@@ -84,7 +84,7 @@
          "navigation, navigation" can't tell them apart (UI review, 2.1.0). -->
     <nav class="navbar" aria-label="Principal">
         <a href="{{ url_for('index') }}"
-           class="nav-title {% if request.endpoint in home_endpoints %}nav-current{% endif %}">{{ brand_mark() }}<span class="nav-title-text">Asados</span></a>
+           class="nav-title {% if request.endpoint in home_endpoints %}nav-current{% endif %}">{{ brand_mark() }}{% if g.group %}<span class="nav-group-name" title="{{ g.group.name }}">{{ g.group.name }}</span>{% else %}<span class="nav-group-name">Brasa</span>{% endif %}</a>
         <!-- g.username is set on every request by load_logged_in_user()
              in app.py — None if nobody is logged in. Jinja templates can
              read Flask's "g" object directly, no need to pass it manually
@@ -114,12 +114,12 @@
                  only ACTION among otherwise purely navigational links —
                  which is also why it alone gets .nav-link-add's green
                  fill instead of the shared translucent white. "Inicio"
-                 comes right after it: the 🔥 Asados logo already links
+                 comes right after it: the Brasa B already links
                  home, but it's easy to not register a logo AS a nav
                  link at a glance — an explicit, ordinary nav item makes
                  "go back to the list" discoverable the same way every
                  other section already is, instead of relying on people
-                 noticing the flame icon specifically. -->
+                 noticing the logo specifically. -->
             <div class="navbar-right" id="navbar-right">
                 <a href="{{ url_for('new_asado') }}"
                    class="nav-link nav-link-add {% if request.endpoint == 'new_asado' %}nav-current{% endif %}">{{ icon("plus") }}Añadir Asado</a>
@@ -191,18 +191,18 @@
     <!-- Small, unobtrusive version tracker + a personal dedication —
          "version" is injected by app.py's inject_version() context
          processor, same pattern csrf_token() already uses.
-         The group name (v2.0+) says WHOSE asados these are — the
-         footer rather than the navbar on purpose: the navbar's
-         collapse breakpoint is measured against its exact contents
-         (see CLAUDE.md), and a group name of unknown length there
-         would silently invalidate that measurement. -->
+         The footer used to carry the group's name (v2.0-2.2), kept OUT
+         of the navbar because a name of unknown length would have broken
+         the navbar's measured breakpoint. Brasa (3.0.0) moved the name
+         INTO the header, as BRAND.md's header pattern asks, with a width
+         cap (.nav-group-name) that keeps the breakpoint measurable - so
+         the footer now names the app instead. -->
     <footer class="app-footer">
-        {# One line: group name and version. The separator is drawn by
-           CSS (.app-footer-meta) BETWEEN items, so a missing group name -
-           on the login page - can't leave a dangling "·" behind, as the
-           old hard-coded "Grupo A ·" did. Curly quotes on the epigraph. #}
+        {# One line: the app's name and version. The separator is drawn
+           by CSS (.app-footer-meta) BETWEEN items, so nothing can leave a
+           dangling "·" behind. Curly quotes on the epigraph. #}
         <span class="app-footer-meta">
-            {% if g.group %}<span class="app-group-name">{{ g.group.name }}</span>{% endif %}
+            <span class="app-name">Brasa</span>
             <span class="app-version">v{{ version }}</span>
         </span>
         {# Only when logged in: the login page shows this same quote as the
