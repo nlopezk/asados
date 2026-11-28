@@ -195,7 +195,9 @@ Phase 5 – Make it responsive. Improve CSS/layout so it works well on phones, s
 Phase 6 – Deploy. Put it online (e.g. Render, Railway, Fly.io — all have free tiers) so others can actually use it from their phones.
 Phase 7+ – Advanced. Photo uploads, notifications, a proper mobile app wrapper (e.g. Capacitor) or React Native, richer stats/dashboards, etc.
 
-**Currently at v3.0.0: Phases 1-6 are done, and Phase 4 is complete.**
+**Currently at v3.1.0: Phases 1-6 are done, and Phase 4 is complete.**
+3.1.0 added photos: a Galería per asado, stored on Cloudinary (#28) -
+the first Phase 7+ item (see "Fotos (#28)" below).
 3.0.0 renamed the app Brasa and moved it to the committee's Brasa brand
 (light theme, new fonts and logo; see "Brasa (3.0.0)" below, #23).
 2.2.0 added the home page's calendar (#5) and planned asados, which only
@@ -211,7 +213,7 @@ shipped in 1.2.0 — **Plotly, not the Chart.js the roadmap floated**
 dashboard/KPI tile row, which is still open as GitHub issue #1 (the
 wishlist moved from CHANGELOG.md to GitHub Issues in Oct 2026).
 Phases 5 and 6 were deliberately done out of order, ahead of Phase 4,
-at the user's request. Phase 7+ has not been started. Phase 3 deliberately deviated from its
+at the user's request. Phase 7+ has started with photo uploads (3.1.0, #28). Phase 3 deliberately deviated from its
 own description above: editing is open to **every** logged-in user (not
 "only your own entries"), while deleting is **admin-only** — see the
 "Edit/delete permissions" note below.

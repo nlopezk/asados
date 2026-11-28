@@ -17,6 +17,31 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.1.0] - 2026-11-28
+> **Includes a migration: `migrate_add_fotos.py`.** On the server, run
+> it with the others **before** clicking Reload: the new code needs the
+> table it adds. It only creates a new, empty table; nothing that exists
+> changes. **Photos also need a `cloudinary.txt` on the server**
+> (WORKFLOW.md 8.6); without it the site works as before, just without
+> photos.
+
+### Added
+- **Fotos (#28).** Every asado can have a gallery of up to 30 photos.
+  Add them while creating the asado, or later from its page. On a
+  phone, "Tomar foto" opens the camera directly and "Elegir fotos" lets
+  you pick several from the gallery.
+- **The asado's page shows its photos** in a grid. Tap one to see it
+  full screen, swipe (or use the arrows) to go through them.
+- **The home page cards show each asado's first photo** and how many it
+  has: on the right on a computer, as a strip under the title on a
+  phone. They load as you scroll, so the page stays quick.
+- **Photos are shrunk on your phone before uploading**: faster on
+  mobile data, and the phone's hidden GPS location is removed, so a
+  photo taken at someone's house doesn't reveal where it is.
+- **Anyone can add photos; whoever added a photo, or an admin, can
+  delete it.** Actividad shows who added or removed photos.
+
+
 ## [3.0.0] - 2026-11-28
 **The app is now Brasa.** A new name and a whole new look, following the
 brand guide the committee approved (`docs/brand/BRAND.md`). Nothing about
