@@ -41,3 +41,20 @@ one dated today or earlier confirms it at once; saving one dated in the
 future makes it planned again. This is the moment its points are
 worked out.
 _Avoid_: validar, aprobar
+
+### Photos
+
+**Foto**:
+A picture a member added to one asado. It belongs to that asado only
+and records who added it.
+_Avoid_: imagen, picture, attachment, adjunto
+
+**Galería**:
+All the Fotos of one asado, shown together on its page.
+_Avoid_: álbum, carrete
+
+**Portada**:
+The one Foto that stands for an asado in lists (the home page's cards):
+for now, always the first Foto added to it.
+_Avoid_: cover, miniatura, thumbnail (a thumbnail is just a smaller
+copy of any Foto, not this role)
