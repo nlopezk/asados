@@ -37,6 +37,20 @@
                     {% elif entry.action == "edit" and item.changes|selectattr("field_label", "equalto", "Estado")|selectattr("new_value", "equalto", "Confirmado")|list %}
                         <span class="log-entry-icon">{{ icon("circle-check") }}</span>
                         <strong>{{ entry.actor_name }}</strong> confirmó el asado
+                    {# PHOTOS (issue #28) are stored as an edit with ONE change,
+                       "Fotos: <before> -> <after>" (fotos.add_fotos() /
+                       delete_foto()), and worded here by which way the count
+                       went. The counts are digit strings written by the app. #}
+                    {% elif entry.action == "edit" and item.changes|length == 1 and item.changes[0].field_label == "Fotos" %}
+                        {% set foto_before = item.changes[0].old_value|int %}
+                        {% set foto_after = item.changes[0].new_value|int %}
+                        <span class="log-entry-icon">{{ icon("camera") }}</span>
+                        {% if foto_after > foto_before %}
+                            {% set n = foto_after - foto_before %}
+                            <strong>{{ entry.actor_name }}</strong> añadió {{ "una foto" if n == 1 else n ~ " fotos" }} al asado
+                        {% else %}
+                            <strong>{{ entry.actor_name }}</strong> eliminó una foto del asado
+                        {% endif %}
                     {% elif entry.action == "edit" %}
                         <span class="log-entry-icon">{{ icon("pencil") }}</span>
                         <strong>{{ entry.actor_name }}</strong> editó el asado

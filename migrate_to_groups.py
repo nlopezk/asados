@@ -100,6 +100,7 @@ GROUP_TABLES = [
     "asados",
     "asado_tipo_carne",
     "asado_cortes",
+    "asado_fotos",       # issue #28 - only present once migrate_add_fotos.py has run
     "participations",
     "activity_log",
     "activity_log_changes",

@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from datetime import date as _date, datetime, timedelta, timezone
 
 from activity_log import log_create, log_edit, log_delete, diff_asado, now_timestamp
+from fotos import FotosInvalid, insert_fotos
 from config import (
     TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, SUPERFICIE_WEIGHTS, LOCAL_WEIGHTS, ROL_WEIGHTS,
     CATEGORIAS_CON_DESPIECE, CORTES_VACUNO,
@@ -60,7 +61,20 @@ from config import (
 # giving the first admin who deletes such an asado a 500.
 # (activity_log is deliberately NOT a child: its asado_id is ON DELETE
 # SET NULL, because the log must outlive the asado it describes.)
-CHILD_TABLES = ("participations", "asado_tipo_carne", "asado_cortes")
+#
+# TWO LISTS, because "belongs to the asado" and "is rewritten by the
+# edit form" stopped being the same thing with photos (issue #28):
+#   REPLACED_ON_EDIT - what the asado FORM carries. update() deletes
+#       and re-inserts these wholesale on every save.
+#   CHILD_TABLES     - every child, photos included. delete() empties
+#       all of these.
+# asado_fotos is a child but NOT in REPLACED_ON_EDIT: the form doesn't
+# carry the photos, so a wholesale replace would silently delete every
+# photo the next time anyone fixed a typo in the asado. The smoke test
+# checks both: CHILD_TABLES against schema.sql's foreign keys, and that
+# an edit leaves the photos where they were.
+REPLACED_ON_EDIT = ("participations", "asado_tipo_carne", "asado_cortes")
+CHILD_TABLES = REPLACED_ON_EDIT + ("asado_fotos",)
 
 
 # ---------------------------------------------------------------------
@@ -168,6 +182,10 @@ class AsadoInput:
         tipos_carne is a category with a despiece (see _clean_cortes()).
     save_location / location_name: the asado form's "Guardar esta
         ubicación" checkbox and the name typed next to it.
+    fotos: photos ALREADY CHECKED by fotos.read_uploads() (it needs the
+        Cloudinary secret, which this module doesn't touch), as dicts
+        {public_id, width, height}. Only create() uses them: an edit
+        never touches photos, they're added and removed on their own.
     """
     date: str
     nombre: str
@@ -185,6 +203,7 @@ class AsadoInput:
     total_weight: object = None
     save_location: bool = False
     location_name: str = ""
+    fotos: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------
@@ -443,6 +462,15 @@ def create(db, data, actor):
     )
     asado_id = cursor.lastrowid
     _write_children(db, asado_id, data, participants, cortes)
+    # The photos picked on the new-asado form (issue #28), in the SAME
+    # transaction: a refused photo means no asado either, never an asado
+    # saved with half its photos.
+    if data.fotos:
+        try:
+            insert_fotos(db, asado_id, data.fotos, actor)
+        except FotosInvalid as e:
+            db.rollback()
+            raise AsadoInvalid(str(e))
     # Before commit(): the log entry and the asado are one transaction.
     log_create(db, actor.user_id, actor.name, asado_id, data.nombre, data.date)
     if data.save_location:
@@ -489,7 +517,7 @@ def update(db, asado_id, data, actor):
     assignments = ", ".join(f"{col} = ?" for col in _SCALAR_COLUMNS)
     db.execute(f"UPDATE asados SET {assignments} WHERE id = ?",
                _scalar_values(data, shared_weights, new_status) + (asado_id,))
-    for table in CHILD_TABLES:  # wholesale replace, see the header
+    for table in REPLACED_ON_EDIT:  # wholesale replace - NOT the photos, see the header
         db.execute(f"DELETE FROM {table} WHERE asado_id = ?", (asado_id,))
     _write_children(db, asado_id, data, participants, cortes)
 

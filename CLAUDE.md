@@ -76,6 +76,7 @@ python migrate_fix_schema_drift.py [path/to/group.db]
 python migrate_to_groups.py
 python migrate_locations_unique_name.py [path/to/group.db]   # v2.0.1: schema.sql had lost locations.name UNIQUE
 python migrate_add_asado_status.py [path/to/group.db]        # #17: asados.status, planned asados count only once confirmed
+python migrate_add_fotos.py [path/to/group.db]               # #28: asado_fotos, each asado's photo Galería
 # Run every migration on every deploy, oldest first. Each is additive
 # and idempotent, so an already-applied one is a no-op that says so.
 
@@ -701,6 +702,10 @@ yet, just one Flask app with a handful of routes:
 - `/usuario/<id>` (`user_profile`) — one person's own page: stat
   tiles, a monthly asados-attended bar chart, and their full
   participation history. See "User profiles" below
+- `/fotos/firma` (`fotos_firma`, POST, JSON), `/asado/<id>/fotos`
+  (`add_fotos_route`, POST), `/asado/<id>/fotos/<foto_id>/delete`
+  (`delete_foto_route`, POST: uploader or admin) — the photo Galería;
+  see "Fotos (#28)" below
 - `/cortes` (`cortes_page`) — "Cortes de Vacuno": a read-only
   reference list of the individual beef cuts, plus the non-beef icon
   legend. The only route in this app that touches no database at all
@@ -1449,6 +1454,72 @@ at 375px), so "Asador" printed on top of the points on every card since
 2.1.0. A grid grows a capped track (`minmax(0, 13rem)`) to its cap before
 an `fr` track gets anything. The `@media (max-width: 480px)` rule now
 lets the name flex instead.
+
+### Fotos (#28) — photos on Cloudinary, uploaded straight from the phone
+Decided with the user in a design session; the storage choice and its
+rejected alternatives are `docs/adr/0003-photos-live-on-cloudinary.md`,
+the words (Foto, Galería, Portada) are in `GLOSSARY.md`.
+
+**The files live on Cloudinary, the database only knows their ids**
+(`asado_fotos.public_id`). PythonAnywhere's free 512 MB is shared with
+code, databases and backups. **The bytes never touch our server**: the
+browser shrinks the photo (`_foto_picker.html`, ~2000px JPEG, which
+also DROPS EXIF - the GPS location phones embed), asks `/fotos/firma`
+for a signature, uploads straight to Cloudinary, and submits only
+Cloudinary's reply. `fotos.read_uploads()` checks Cloudinary's own
+signature on that reply (SHA-1 over public_id+version with our secret)
+and that the id is inside this group's folder - so a tampered form
+can't attach a photo that wasn't uploaded to our account, or one from
+another group. A browser that can't decode the file (HEIC on a
+computer) uploads the original; the signed incoming transformation
+(`c_limit,h_2000,w_2000`) shrinks it on arrival and drops its metadata.
+
+**Load-bearing details:**
+- **`asado_fotos` is in `CHILD_TABLES` but NOT in `REPLACED_ON_EDIT`**
+  (asado_record.py). `update()` wholesale-replaces the tables the FORM
+  carries; the form doesn't carry photos, so putting them in that list
+  would delete every photo on the next edit. Smoke test section 14
+  checks it, and was proven to fail when the split is undone.
+- **We choose each photo's `public_id`** (`brasa/<env>/<group>/<random>`)
+  and sign it, rather than sending a `folder`: newer Cloudinary accounts
+  ("dynamic folders") don't put the folder into the name, which would
+  break the folder check. One signature = one photo.
+- **Filed per GROUP, not per asado**: photos picked on the new-asado
+  form upload before the asado exists. `<env>` is `live` when
+  `PYTHONANYWHERE_DOMAIN` is set, `dev` otherwise, so PC testing never
+  mixes with real photos.
+- **Deleting never waits on Cloudinary.** The row goes first (commit),
+  then `delete_photo_files()` tries the file, best effort. Leftovers -
+  and photos uploaded on a form that was never saved - are what
+  `python cleanup_fotos.py` lists (`--delete` to remove; it skips
+  anything under 24h old and only sees its own environment's folders).
+- **No Cloudinary SDK**: signing and the delete are stdlib (hashlib,
+  urllib), so `requirements.txt` is still just Flask. The one network
+  call goes through `fotos._http`, which the smoke test replaces - it
+  never talks to the real Cloudinary; `--browser` plays Cloudinary with
+  Playwright's request routing and checks the upload really is shrunk
+  and GPS-free.
+- **Credentials: `cloudinary.txt`** (gitignored, one per machine:
+  `cloud_name`, `api_key`, `api_secret`). Without it photos switch off:
+  no buttons, existing photos say they can't be shown, nothing breaks.
+- **Activity log**: an edit with ONE change, `Fotos: <before> -> <after>`
+  (the action CHECK allows only create/edit/delete); `/actividad` words
+  it "añadió N fotos" / "eliminó una foto". Photos picked on the
+  create form are part of the "creó el asado" entry.
+- **Display**: the Galería (`_galeria.html`) is outside the edit form,
+  a grid of `<button>` tiles opening a native `<dialog>` viewer
+  (swipe, arrow keys, Esc). The member's name in "Subida por ..." goes
+  in via `textContent` only. Home cards show the Portada (first photo,
+  lowest id) via `<picture>`: a square on the right on a computer, a
+  120px strip under the title at <=480px; `loading="lazy"`, one batched
+  query for the page. The noted alternative layout for phones (a small
+  square at the bottom) is in #28.
+- **Limits**: `fotos.MAX_FOTOS_POR_ASADO` = 30, enforced on save (the
+  page reads the same constant). Any member adds; the uploader or an
+  admin deletes (`delete_foto_route`, 403 otherwise).
+- **Not built, on purpose**: choosing a cover, captions, private
+  (signed) delivery URLs - a photo's URL is unguessable but public.
+  Photos are not in `backup_db.py`'s backups (the ids are).
 
 ### Edit/delete permissions, and the shared create/edit form
 Any logged-in user can edit any asado (not just their own) — this was

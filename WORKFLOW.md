@@ -42,6 +42,7 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Save my work without releasing | [6](#6-save-your-work-commit-without-a-release) |
 | Put a new version on the live site | [7](#7-release-and-deploy) |
 | Get the live data onto my PC, back up, add a person or group | [8](#8-data-chores) |
+| Set up photos (Cloudinary), or clean up leftover photos | [8.6](#86-photos-cloudinary) |
 | Fix something that went wrong | [9](#9-when-something-goes-wrong) |
 | Remember what I must never do | [10](#10-never-do-these) |
 | See every command at once | [11](#11-cheat-sheet) |
@@ -375,6 +376,7 @@ python3 migrate_fix_schema_drift.py
 python3 migrate_to_groups.py
 python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
+python3 migrate_add_fotos.py
 ```
 (If Claude's printed list has more migrations than this, use Claude's
 list: it's read from README, which is always current.)
@@ -458,6 +460,39 @@ Each group has its own export token. Find it in **PythonAnywhere** with
 ```
 Treat the token like a password: anyone with that link can read the
 group's data.
+
+### 8.6 Photos (Cloudinary)
+
+Photos are stored on Cloudinary, not on PythonAnywhere (why: ADR 0003).
+The app needs a small file, `cloudinary.txt`, next to `app.py`, with the
+account's three values. **It's a secret, like `secret_key.txt`**: never
+commit it, paste it into an issue, or show it in a screenshot. Without
+it, photos are simply switched off (no buttons, nothing breaks).
+
+**Set it up once** (the account is for the app, not a personal one):
+1. Sign up at cloudinary.com (free plan, no credit card).
+2. Dashboard → **API Keys**: copy the **Cloud name**, **API Key** and
+   **API Secret**.
+3. Create `cloudinary.txt` with exactly this shape:
+   ```
+   cloud_name = PASTE_CLOUD_NAME
+   api_key = PASTE_API_KEY
+   api_secret = PASTE_API_SECRET
+   ```
+   - **On PythonAnywhere:** Files tab → `/home/asados/asados/` → New
+     file `cloudinary.txt`, paste, Save, then **Reload** on the Web tab.
+   - **On your PC** (optional, to test photos locally): same file in this
+     folder. Photos from your PC go to `brasa/dev/...` on Cloudinary and
+     never mix with the live ones (`brasa/live/...`).
+
+**Leftover photos** (from an asado deleted while Cloudinary was down, or
+photos chosen on a form that was never saved): in **PythonAnywhere**,
+```
+python3 cleanup_fotos.py             # lists them, changes nothing
+python3 cleanup_fotos.py --delete    # lists, asks, then deletes
+```
+It ignores anything uploaded in the last 24 hours (someone may be
+filling in a form right now).
 
 ---
 

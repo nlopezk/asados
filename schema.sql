@@ -21,6 +21,7 @@
 DROP TABLE IF EXISTS activity_log_changes;
 DROP TABLE IF EXISTS activity_log;
 DROP TABLE IF EXISTS asado_tipo_carne;
+DROP TABLE IF EXISTS asado_fotos;
 DROP TABLE IF EXISTS asado_cortes;
 DROP TABLE IF EXISTS participations;
 DROP TABLE IF EXISTS asados;
@@ -166,6 +167,45 @@ CREATE TABLE asado_cortes (
     corte TEXT NOT NULL,               -- display name from config.py's CORTES_VACUNO, stored in full (same convention as asado_tipo_carne.tipo_carne) — never a slug
 
     FOREIGN KEY (asado_id) REFERENCES asados (id)
+);
+
+-- ---------------------------------------------------------------------
+-- ASADO_FOTOS TABLE  (issue #28 - one row per photo in an asado's Galería)
+-- The PHOTO itself lives on Cloudinary, not here and not on
+-- PythonAnywhere's disk (docs/adr/0003-photos-live-on-cloudinary.md):
+-- the free plan's 512 MB would fill up. This table only remembers which
+-- Cloudinary photo belongs to which asado, who added it and when.
+--
+-- public_id is Cloudinary's name for the photo (e.g.
+-- "brasa/live/parrilla-y-alma/412/a8f3..."), from which every size
+-- (thumbnail, full screen) is built as a URL. UNIQUE because one
+-- uploaded photo belongs to exactly one asado.
+--
+-- NOT replaced on edit, unlike participations/asado_tipo_carne/
+-- asado_cortes: the asado form doesn't carry the photos, so an edit
+-- that rewrote this table would silently delete them. asado_record.py
+-- keeps two lists for exactly that reason (REPLACED_ON_EDIT vs
+-- CHILD_TABLES). Deleting the asado DOES delete these rows (and the
+-- photos on Cloudinary).
+--
+-- Never scores: nothing in config.py or calculate_points() reads it.
+--
+-- added_by is ON DELETE SET NULL, like locations.created_by: deleting a
+-- member must not be blocked by, or delete, the photos they added.
+-- The Portada (the photo shown on the home page's card) is simply the
+-- first one added - lowest id - so there is no "is_cover" column yet.
+-- ---------------------------------------------------------------------
+CREATE TABLE asado_fotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    asado_id INTEGER NOT NULL,
+    public_id TEXT NOT NULL UNIQUE,    -- Cloudinary's id for the photo; URLs are built from it
+    width INTEGER,                     -- pixels, as uploaded (after the phone shrank it); lets the gallery reserve space before the image loads
+    height INTEGER,
+    added_by INTEGER,                  -- who added it (users.id); NULL once that member is deleted
+    added_at TEXT NOT NULL,            -- 'YYYY-MM-DD HH:MM:SS', same plain-text-date approach as activity_log.created_at
+
+    FOREIGN KEY (asado_id) REFERENCES asados (id),
+    FOREIGN KEY (added_by) REFERENCES users (id) ON DELETE SET NULL
 );
 
 -- ---------------------------------------------------------------------
@@ -330,6 +370,8 @@ CREATE INDEX idx_participations_asado_id ON participations (asado_id);
 CREATE INDEX idx_participations_user_id ON participations (user_id);
 CREATE INDEX idx_asado_tipo_carne_asado_id ON asado_tipo_carne (asado_id);
 CREATE INDEX idx_asado_cortes_asado_id ON asado_cortes (asado_id);
+CREATE INDEX idx_asado_fotos_asado_id ON asado_fotos (asado_id);
+CREATE INDEX idx_asado_fotos_added_by ON asado_fotos (added_by);
 CREATE INDEX idx_activity_log_changes_log_id ON activity_log_changes (log_id);
 -- These three were missed when activity_log and locations were added,
 -- and the v1.7.3 audit caught it: SQLite indexes PRIMARY KEY and

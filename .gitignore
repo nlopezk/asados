@@ -29,6 +29,10 @@ secret_key.txt
 # Committing it would let anyone with the repo pull the group's real
 # names/addresses/points straight off the live site, no login needed.
 export_token.txt
+# The Cloudinary account's key and secret (issue #28, photos). With the
+# secret, anyone could upload to or delete from the group's photo
+# storage. One file per machine; see fotos.py for its format.
+cloudinary.txt
 
 # The user's own backup of config.py's older point weights, kept in the
 # repo root deliberately and read by nothing. Ignored so that a `git

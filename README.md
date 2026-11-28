@@ -69,6 +69,7 @@ add their own members from the app's **Configuración** page.
    python migrate_to_groups.py
    python migrate_locations_unique_name.py
    python migrate_add_asado_status.py
+   python migrate_add_fotos.py
    ```
 6. *(Optional)* **Fill a test group with random data**, so you have
    something to click around and filter. ⚠️ It writes into the group
@@ -144,6 +145,9 @@ As_app/
 ├── migrate_to_groups.py    <- v2.0: converts the old single asados.db into the groups layout
 ├── migrate_locations_unique_name.py <- v2.0.1: locations.name UNIQUE for groups created since 2.0
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
+├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
+├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
+├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
 ├── vaca_svg.svg            <- SOURCE artwork for the cow diagram (edit this in Inkscape)
 ├── build_cow_partial.py    <- Turns vaca_svg.svg into templates/_cow_svg.html
 ├── check_cow_svg.py        <- Validates the drawing against config.py's cut list
@@ -191,8 +195,14 @@ As_app/
 
 - **Groups** — one site, many separate competitions. Each group has its
   own database file, members, asados, points, saved locations and
-  activity log; nothing is shared between groups. The footer shows
+  activity log; nothing is shared between groups. The header shows
   which group you're in.
+- **Fotos** — every asado can hold a gallery of up to 30 photos, added
+  while creating it or later from its page (on a phone, straight from
+  the camera). Photos are shrunk on the phone (which also strips their
+  GPS location) and stored on Cloudinary, not on the server; the home
+  cards show each asado's first photo. Needs a `cloudinary.txt` on the
+  server (see WORKFLOW.md 8.6); without it photos are simply off.
 - **Login** — session-based username/password, one login page for
   everyone. No public sign-up: accounts are created by a group's admin
   (in-app) or via `create_user.py`. Roles are `admin` or `normal`, **per
@@ -276,6 +286,7 @@ python3 migrate_fix_schema_drift.py
 python3 migrate_to_groups.py
 python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
+python3 migrate_add_fotos.py
 ```
 
 **4. Click "Reload" on the Web tab.** The new code goes live here, and

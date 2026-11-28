@@ -40,6 +40,7 @@ import argparse
 import contextlib
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -48,6 +49,8 @@ import sys
 import tempfile
 import threading
 import traceback
+import secrets
+import urllib.error
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -258,7 +261,7 @@ def run_functional(app_module, tmp, ids):
     section("1. every route is protected")
     anon = flask_app.test_client()
     token = csrf(anon)
-    samples = {"asado_id": 1, "user_id": 1, "location_id": 1}
+    samples = {"asado_id": 1, "user_id": 1, "location_id": 1, "foto_id": 1}
     for rule in sorted(rules, key=lambda r: r.rule):
         if rule.endpoint in PUBLIC_ENDPOINTS:
             continue
@@ -924,6 +927,191 @@ def run_calendar(app_module, tmp, ids):
 
 
 # ---------------------------------------------------------------------
+# 14. PHOTOS (issue #28) - against a FAKE Cloudinary: a throwaway
+# cloudinary.txt, and fotos._http replaced so no request ever leaves
+# this machine. What's tested is OUR side: signing, checking what the
+# browser claims it uploaded, the database rows, who may delete, the
+# activity log, and that an edit never touches photos.
+# ---------------------------------------------------------------------
+def run_fotos(app_module, tmp, ids):
+    import config
+    import fotos
+    import asado_record as ar
+    section("14. photos (issue #28)")
+    flask_app = app_module.app
+
+    secret = "smoke-test-secret"
+    cfg_path = os.path.join(tmp, "cloudinary-smoke.txt")
+    with open(cfg_path, "w", encoding="utf-8") as f:
+        f.write("# throwaway, smoke test only\ncloud_name = smoke\napi_key = 123456\napi_secret = " + secret + "\n")
+    original_config_file, original_http = fotos.CONFIG_FILE, fotos._http
+    fotos.CONFIG_FILE = cfg_path
+    calls = []
+
+    def fake_http(request, timeout=15):
+        calls.append(request.full_url)
+        return {"result": "ok"}
+    fotos._http = fake_http
+
+    def fake_upload(slug, w=800, h=600):
+        """What the browser sends after a real upload: Cloudinary's reply,
+        signed with the account secret over public_id + version."""
+        public_id = f"{fotos.folder_for(slug)}/{secrets.token_hex(12)}"
+        version = "1764350000"
+        signature = fotos.sign({"public_id": public_id, "version": version}, secret)
+        return f"{public_id}|{version}|{signature}|{w}|{h}"
+
+    gdb = group_db(tmp, "grupo-a")
+
+    def count(sql, *args):
+        gdb.commit()  # end any read snapshot so the app's writes are visible
+        return gdb.execute(sql, args).fetchone()[0]
+
+    try:
+        admin = flask_app.test_client()
+        login(admin, "admin_a", "pw-a")
+        normal = flask_app.test_client()
+        login(normal, "normal_a", "pw-n")
+
+        # --- the signature endpoint ---
+        check("POST /fotos/firma without a CSRF token is refused (400)",
+              admin.post("/fotos/firma").status_code == 400)
+        resp = admin.post("/fotos/firma", data={"csrf_token": csrf(admin)})
+        params = resp.get_json() or {}
+        signed = {k: params.get(k) for k in ("public_id", "timestamp", "transformation")}
+        check("/fotos/firma returns a signature that matches its parameters",
+              resp.status_code == 200 and params.get("signature") == fotos.sign(signed, secret))
+        check("...for a photo name inside this group's folder",
+              str(params.get("public_id", "")).startswith(fotos.folder_for("grupo-a") + "/"))
+        check("...with the 2000px incoming transformation signed in",
+              params.get("transformation") == fotos.INCOMING_TRANSFORMATION)
+        check("...and never the secret itself", secret not in resp.get_data(as_text=True))
+
+        # --- creating an asado with photos ---
+        base_form = {
+            "date": "2026-03-01", "tipo_carne": list(config.TIPO_CARNE_WEIGHTS)[0],
+            "coccion": list(config.COCCION_WEIGHTS)[0], "superficie": list(config.SUPERFICIE_WEIGHTS)[0],
+            "local": list(config.LOCAL_WEIGHTS)[0],
+            "participant_user_id": [str(ids["admin_a"])], "participant_rol": [list(config.ROL_WEIGHTS)[0]],
+        }
+        new_form = admin.get("/asado/new").get_data(as_text=True)
+        check("the new-asado form shows the photo picker when photos are configured",
+              'id="foto-picker"' in new_form and "Tomar foto" in new_form and "Elegir fotos" in new_form)
+
+        asados_before = count("SELECT COUNT(*) FROM asados")
+        bad = fake_upload("grupo-a").rsplit("|", 3)
+        tampered = bad[0][:-4] + "beef|" + "|".join(bad[1:])  # signature no longer matches
+        admin.post("/asado/new", data={**base_form, "nombre": "Fotos Trucho", "foto": [tampered],
+                                       "csrf_token": csrf(admin), "form_token": form_token(admin)})
+        check("an asado whose photo signature doesn't verify is NOT created",
+              count("SELECT COUNT(*) FROM asados") == asados_before)
+        admin.post("/asado/new", data={**base_form, "nombre": "Fotos Ajenas", "foto": [fake_upload("grupo-b")],
+                                       "csrf_token": csrf(admin), "form_token": form_token(admin)})
+        check("a photo from ANOTHER group's folder is refused (and no asado created)",
+              count("SELECT COUNT(*) FROM asados") == asados_before)
+
+        two = [fake_upload("grupo-a"), fake_upload("grupo-a")]
+        admin.post("/asado/new", data={**base_form, "nombre": "Asado Con Fotos", "foto": two,
+                                       "csrf_token": csrf(admin), "form_token": form_token(admin)})
+        asado_id = count("SELECT id FROM asados WHERE nombre = 'Asado Con Fotos'")
+        check("an asado created with 2 verified photos stores exactly 2 photo rows",
+              asado_id and count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id) == 2)
+        first_public_id = two[0].split("|")[0]
+        home = admin.get("/").get_data(as_text=True)
+        check("the home card shows the Portada (first photo) and the count",
+              "asado-card-photo" in home and first_public_id in home and 'loading="lazy"' in home)
+        page = admin.get(f"/asado/{asado_id}").get_data(as_text=True)
+        check("the asado page shows a Galería with both photos",
+              page.count('class="galeria-tile"') == 2 and 'id="foto-viewer"' in page)
+
+        # --- an edit never touches photos (the REPLACED_ON_EDIT split) ---
+        admin.post(f"/asado/{asado_id}/edit", data={**base_form, "nombre": "Asado Con Fotos (editado)",
+                                                    "csrf_token": csrf(admin)})
+        check("editing the asado keeps its photos (not wholesale-replaced)",
+              count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id) == 2)
+        check("asado_fotos is a child table but NOT one the edit replaces",
+              "asado_fotos" in ar.CHILD_TABLES and "asado_fotos" not in ar.REPLACED_ON_EDIT)
+
+        # --- adding photos later, from the asado's page (any member) ---
+        resp = normal.post(f"/asado/{asado_id}/fotos",
+                           data={"foto": [fake_upload("grupo-a") for _ in range(3)], "csrf_token": csrf(normal)})
+        check("a normal member can add 3 photos to an asado they didn't create",
+              resp.status_code == 302 and count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id) == 5)
+        log = count("SELECT COUNT(*) FROM activity_log_changes WHERE field_label = 'Fotos' AND old_value = '2' AND new_value = '5'")
+        check("the activity log records it as 'Fotos: 2 -> 5'", log == 1)
+        check("Actividad words it as 'añadió 3 fotos'", "añadió 3 fotos" in admin.get("/actividad").get_data(as_text=True))
+
+        too_many = [fake_upload("grupo-a") for _ in range(fotos.MAX_FOTOS_POR_ASADO - 5 + 1)]
+        normal.post(f"/asado/{asado_id}/fotos", data={"foto": too_many, "csrf_token": csrf(normal)})
+        check(f"going over {fotos.MAX_FOTOS_POR_ASADO} photos is refused, writing nothing",
+              count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id) == 5)
+
+        # --- deleting a photo: the uploader or an admin, nobody else ---
+        admins_photo = count("SELECT id FROM asado_fotos WHERE asado_id = ? AND added_by = ? ORDER BY id", asado_id, ids["admin_a"])
+        normals_photo = count("SELECT id FROM asado_fotos WHERE asado_id = ? AND added_by = ? ORDER BY id", asado_id, ids["normal_a"])
+        resp = normal.post(f"/asado/{asado_id}/fotos/{admins_photo}/delete", data={"csrf_token": csrf(normal)})
+        check("a member can't delete a photo someone else added (403)",
+              resp.status_code == 403 and count("SELECT COUNT(*) FROM asado_fotos WHERE id = ?", admins_photo) == 1)
+        calls.clear()
+        normal.post(f"/asado/{asado_id}/fotos/{normals_photo}/delete", data={"csrf_token": csrf(normal)})
+        check("the uploader can delete their own photo",
+              count("SELECT COUNT(*) FROM asado_fotos WHERE id = ?", normals_photo) == 0)
+        check("...and its file is deleted on Cloudinary (fake) after the commit",
+              any("/image/destroy" in url for url in calls))
+        admin.post(f"/asado/{asado_id}/fotos/{admins_photo}/delete", data={"csrf_token": csrf(admin)})
+        check("an admin can delete a photo", count("SELECT COUNT(*) FROM asado_fotos WHERE id = ?", admins_photo) == 0)
+        check("Actividad words a removal as 'eliminó una foto'",
+              "eliminó una foto" in admin.get("/actividad").get_data(as_text=True))
+        check("a photo id from another asado is a 404, not someone else's photo",
+              admin.post(f"/asado/{asado_id + 999}/fotos/{normals_photo}/delete",
+                         data={"csrf_token": csrf(admin)}).status_code == 404)
+
+        # --- deleting the asado: rows go, files are deleted, and a
+        # Cloudinary outage can't block it ---
+        remaining = count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id)
+
+        def failing_http(request, timeout=15):
+            calls.append(request.full_url)
+            raise urllib.error.URLError("simulated outage")
+        fotos._http = failing_http
+        calls.clear()
+        resp = admin.post(f"/asado/{asado_id}/delete", data={"csrf_token": csrf(admin)})
+        check("deleting an asado works even while Cloudinary is unreachable",
+              resp.status_code == 302 and count("SELECT COUNT(*) FROM asados WHERE id = ?", asado_id) == 0)
+        check("...its photo rows are gone (asado_fotos is in CHILD_TABLES)",
+              count("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", asado_id) == 0)
+        check(f"...and a delete was attempted for each of its {remaining} photo files",
+              sum("/image/destroy" in url for url in calls) == remaining)
+
+        # --- the module's own checks ---
+        cfg = fotos.load_config()
+        good = fake_upload("grupo-a").split("|")
+        check("verify_upload accepts a correctly signed photo in the group's folder",
+              fotos.verify_upload(cfg, "grupo-a", good[0], good[1], good[2]))
+        check("verify_upload refuses a name with characters outside the whitelist",
+              not fotos.verify_upload(cfg, "grupo-a", good[0] + "\"><script>", good[1], good[2]))
+        check("foto_url builds a Cloudinary URL with the size in it",
+              fotos.foto_url(cfg, good[0], "thumb") == f"https://res.cloudinary.com/smoke/image/upload/{fotos.SIZES['thumb']}/{good[0]}")
+    finally:
+        fotos._http = original_http
+        fotos.CONFIG_FILE = original_config_file
+        gdb.close()
+
+    # --- switched off: no cloudinary.txt -> no controls, nothing breaks ---
+    fotos.CONFIG_FILE = os.path.join(tmp, "no-such-cloudinary.txt")
+    try:
+        c = flask_app.test_client()
+        login(c, "admin_a", "pw-a")
+        check("without cloudinary.txt the new-asado form has no photo picker",
+              'id="foto-picker"' not in c.get("/asado/new").get_data(as_text=True))
+        check("without cloudinary.txt /fotos/firma answers 503, not a crash",
+              c.post("/fotos/firma", data={"csrf_token": csrf(c)}).status_code == 503)
+        check("without cloudinary.txt the home page still renders", c.get("/").status_code == 200)
+    finally:
+        fotos.CONFIG_FILE = original_config_file
+
+
+# ---------------------------------------------------------------------
 # BRAND (Brasa, 3.0.0 - issue #23): the rules in docs/brand/BRAND.md
 # that a script can actually check. No browser needed.
 # ---------------------------------------------------------------------
@@ -1237,6 +1425,68 @@ def run_browser(app_module, tmp):
                 fired = page.evaluate("window.__xss === 1")
                 check(f"no script runs from a display name on {path}", not fired,
                       "a display name was inserted as HTML - stored XSS")
+            # --- Photo upload, end to end in a real browser (issue #28) ---
+            # The browser half is the riskiest part (shrinking, signing,
+            # uploading, auto-saving) and only a browser can run it.
+            # Playwright PLAYS Cloudinary: requests to api.cloudinary.com
+            # are answered here, never sent. The test photo is 3000x2000
+            # with a GPS location planted in its EXIF; what "arrives at
+            # Cloudinary" must be <= 2000px and carry no GPS.
+            import fotos
+            from PIL import Image
+            secret = "smoke-browser-secret"
+            cfg_path = os.path.join(tmp, "cloudinary-browser.txt")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                f.write("cloud_name = smoke\napi_key = 1\napi_secret = " + secret + "\n")
+            original_config_file = fotos.CONFIG_FILE
+            fotos.CONFIG_FILE = cfg_path
+            received = []
+
+            def fake_cloudinary(route):
+                body = route.request.post_data_buffer or b""
+                pid = re.search(rb'name="public_id"\r\n\r\n([^\r]+)', body).group(1).decode()
+                start = body.index(b"\xff\xd8")            # the JPEG inside the multipart body
+                end = body.rindex(b"\xff\xd9") + 2
+                received.append(body[start:end])
+                route.fulfill(status=200, content_type="application/json", body=json.dumps({
+                    "public_id": pid, "version": 1764350000, "width": 2000, "height": 1333,
+                    "signature": fotos.sign({"public_id": pid, "version": "1764350000"}, secret)}))
+
+            # A tiny PNG for every photo URL, so the gallery renders offline.
+            tiny = io.BytesIO()
+            Image.new("RGB", (4, 4), (150, 70, 40)).save(tiny, "PNG")
+            page.route("https://api.cloudinary.com/**", fake_cloudinary)
+            page.route("https://res.cloudinary.com/**", lambda route: route.fulfill(status=200, content_type="image/png", body=tiny.getvalue()))
+
+            photo_path = os.path.join(tmp, "foto-con-gps.jpg")
+            img = Image.new("RGB", (3000, 2000), (180, 90, 40))
+            exif = Image.Exif()
+            exif[0x8825] = {1: "S", 2: (33.0, 26.0, 0.0), 3: "W", 4: (70.0, 39.0, 0.0)}  # GPSInfo: Santiago
+            img.save(photo_path, "JPEG", exif=exif)
+            check("the test photo really carries a GPS location before upload",
+                  0x8825 in Image.open(photo_path).getexif())
+
+            target = group_db(tmp, "grupo-a").execute("SELECT id FROM asados ORDER BY id LIMIT 1").fetchone()[0]
+            before = group_db(tmp, "grupo-a").execute("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", (target,)).fetchone()[0]
+            page.set_viewport_size({"width": 1280, "height": 900})
+            page.goto(base + f"/asado/{target}", wait_until="networkidle")
+            with page.expect_navigation(timeout=20000):  # the picker submits by itself once uploaded
+                page.set_input_files("#foto-choose-input", photo_path)
+            after = group_db(tmp, "grupo-a").execute("SELECT COUNT(*) FROM asado_fotos WHERE asado_id = ?", (target,)).fetchone()[0]
+            check("choosing a photo on an asado's page uploads it and saves it (1 new row)", after == before + 1,
+                  f"{before} -> {after}")
+            check("...and the page says so", "Foto añadida" in page.content())
+            if received:
+                arrived = Image.open(io.BytesIO(received[0]))
+                check("what reached 'Cloudinary' was shrunk to at most 2000px", max(arrived.size) <= 2000, str(arrived.size))
+                check("...and carries NO GPS location (EXIF dropped by the browser)",
+                      0x8825 not in arrived.getexif())
+            else:
+                check("the browser sent the photo to 'Cloudinary'", False, "no upload was intercepted")
+            check("the gallery now shows the photo", page.locator(".galeria-tile").count() >= 1)
+            fotos.CONFIG_FILE = original_config_file
+            page.unroute("https://api.cloudinary.com/**")
+            page.unroute("https://res.cloudinary.com/**")
             browser.close()
     finally:
         server.shutdown()
@@ -1270,6 +1520,7 @@ def main():
         run_planned(app_module, tmp, ids)
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
+        run_fotos(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:

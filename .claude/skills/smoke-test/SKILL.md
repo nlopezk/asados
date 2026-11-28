@@ -67,8 +67,18 @@ loudly if one changed**. If that last check ever fails, stop everything and look
     create/update/delete, every validation rule (each refusal must write nothing), and the
     seed script saving through the module.
 
+- **Brand (3.0.0).** style.css's `--brasa-*` colours match BRAND.md, no hex colours outside
+  `:root`, the logo copies in `static/brand/` are byte-identical to the masters, every
+  per-user colour passes 3:1 on the cream page.
+14. **Photos (#28), against a FAKE Cloudinary** (a throwaway `cloudinary.txt`, `fotos._http`
+    replaced). Signing, refusing tampered or other-group photos, an edit keeping the photos
+    (`REPLACED_ON_EDIT` vs `CHILD_TABLES`), the 30 limit, who may delete, the activity log,
+    deleting an asado while Cloudinary is "down", and the app with photos switched off.
+
 The browser layer (`--browser`) also plants a display name containing markup and checks no
-page runs it (the stored XSS fixed in 2.1.0).
+page runs it (the stored XSS fixed in 2.1.0), and uploads a 3000px photo with a planted GPS
+location through the real picker while Playwright plays Cloudinary: what arrives must be
+<= 2000px and GPS-free, and the photo must end up saved.
 
 ## Extending it (do this as part of the change, not later)
 - **New feature or route:** add a check for its core behaviour to the matching section, in the
@@ -77,6 +87,11 @@ page runs it (the stored XSS fixed in 2.1.0).
   directly, not through a form POST. That's the module's interface and its test surface.
 - **New URL argument** (like `<int:foo_id>`): add a sample value for it in `run_functional()`.
 - **New child table of `asados`:** add it to the "empty after the delete" loop in section 9.
+  If the asado FORM doesn't carry it (like photos), it goes in `CHILD_TABLES` but not
+  `REPLACED_ON_EDIT`, and needs a "an edit keeps it" check like section 14's.
+- **Anything that talks to an outside service:** route its network call through one
+  replaceable function (like `fotos._http`) and replace it here. The smoke test must never
+  reach a real third-party account.
 - **New nav link:** re-measure the breakpoint (see the comment above the navbar `@media`
   block in `style.css`) and update the number there. The script reads the breakpoint from
   `style.css` and tests it with a worst-case long name, so the script itself needs no change.
