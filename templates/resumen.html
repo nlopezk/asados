@@ -263,7 +263,6 @@
         const mutedColor = themeColor('--color-text-muted');
         const gridColor = themeColor('--color-border');
         const surfaceColor = themeColor('--color-surface');
-        const accentColor = themeColor('--color-accent-text');
 
         // One trace per user. shape:'hv' draws a proper STEP line
         // (flat, then a vertical jump exactly on the asado's date) —
@@ -382,7 +381,7 @@
         const layout = {
             paper_bgcolor: 'transparent',
             plot_bgcolor: 'transparent',
-            font: { color: mutedColor, family: "'Inter', -apple-system, Segoe UI, Roboto, Arial, sans-serif" },
+            font: { color: mutedColor, family: themeColor('--font-ui') },
             // Right margin exists to leave room for the end-of-line
             // labels — collapses to a small fixed gap when isNarrow
             // drops those labels, so the plot gets that width back
@@ -438,7 +437,15 @@
                         { step: 'all', label: 'Todo' },
                     ],
                     bgcolor: surfaceColor,
-                    activecolor: accentColor,
+                    // The ACTIVE period button. Plotly gives these buttons
+                    // ONE text colour for every state, so the active fill
+                    // has to work under the normal Nogal text: Burdeo
+                    // claro, the brand's "selected" background (Nogal on
+                    // it is ~13:1). A burgundy fill - the obvious choice -
+                    // put Nogal on Burdeo at 1.4:1, unreadable (Brasa,
+                    // 3.0.0; on the dark theme the text was cream, so a
+                    // burgundy fill worked there).
+                    activecolor: themeColor('--color-accent-soft'),
                     bordercolor: gridColor,
                     font: { color: textColor },
                 },
@@ -492,6 +499,16 @@
             // explicit zoom-box tool for anyone who wants it, and the
             // scroll-wheel/pinch zoom below works regardless of this.
             dragmode: 'pan',
+            // The toolbar (top right, desktop only). Plotly's default
+            // is a grey bar meant for a white page; on the cream page it
+            // read as a dark smudge. Transparent, with the page's own
+            // muted text colour for the icons and burgundy for the
+            // active tool - same colour roles as the rest of the app.
+            modebar: {
+                bgcolor: 'transparent',
+                color: mutedColor,
+                activecolor: themeColor('--color-accent'),
+            },
         };
 
         const config = {

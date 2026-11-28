@@ -1,35 +1,42 @@
 /* =====================================================================
    style.css
 
-   Color palette: "old money Texas classic" — informed by a study of
-   "The Designer's Dictionary of Color" (Sean Adams), specifically its
-   Brown chapter ("a palette of shades of brown... can read as
-   sophisticated and solid"), Scarlet chapter (other names: Burgundy,
-   Brick; cultural meanings: the color of Catholic cardinals' robes and
-   the benches of the British House of Lords — i.e. prestige, not fire)
-   and Metallic chapter ("gold... can add elegance and richness" — used
-   SPARINGLY, per the book's own caution against overuse). Walnut wood
-   browns and leather tones for the background/surfaces, a burgundy/
-   scarlet red as the accent, a muted brass/gold for occasional trim.
-   Defined once as CSS custom properties (variables) below, so every
-   component pulls from the same handful of colors instead of hex codes
-   scattered everywhere — and so this palette can be re-tuned in one
-   place if it needs to shift again.
+   THE BRASA BRAND (3.0.0, issue #23). Every colour, font and size here
+   follows docs/brand/BRAND.md - the committee-approved "Brasa" identity
+   ("old money Texas", read as a family ranch: worn leather, walnut, a
+   well-kept logbook). If this file and BRAND.md ever disagree, BRAND.md
+   wins; fix this file. The decision to move the whole app at once, in
+   one change, is docs/adr/0002-brasa-brand-is-the-target-visual-system.md.
 
-   Fonts: 'EB Garamond' for headings AND body-like prose text, 'Inter'
-   for compact UI chrome (buttons, table cells, form labels) — loaded
-   in base.html. The book itself sets both its headings and body copy
-   in a single classic, moderate-contrast serif (photographed and
-   compared directly — see CLAUDE.md); EB Garamond is the closest
-   Google Fonts match to that letterform. Falls back to system fonts if
-   Google Fonts can't load (no internet, blocked, etc.), so the app
-   never breaks over this.
+   Before 3.0.0 the app was DARK (walnut-brown pages, cream text, EB
+   Garamond + Inter), a look worked out from "The Designer's Dictionary
+   of Color" - CLAUDE.md keeps that history. Brasa kept two things from
+   it on purpose: the burgundy, and the green "Añadir Asado". What
+   changed is mostly the surfaces (light cream instead of dark wood),
+   the fonts, and the logo.
+
+   HOW THE COLOURS ARE ORGANISED (two layers, both in :root below):
+   1. --brasa-* are the brand's own named colours, copied from BRAND.md
+      section 1 exactly. Never edit a value here without BRAND.md
+      changing first.
+   2. --color-* are ROLES ("page background", "link text", "fill for
+      the primary button") pointing at a brand colour. Every rule in
+      this file uses a role, never a --brasa-* value or a hex code
+      directly - so re-pointing a role re-colours the whole app, and the
+      rules read as what they MEAN rather than which shade they are.
+   BRAND.md section 2's contrast table decides which text may sit on
+   which background; the comments next to each role give the ratio.
+
+   Fonts: Besley (a Clarendon revival, like old poster lettering) for
+   titles and numbers; Libre Franklin for everything you read or tap.
+   Both loaded from Google Fonts in base.html, with system fallbacks so
+   the app never breaks if the font CDN is unreachable.
 
    Spacing: headings/paragraphs/lists get small, deliberate margins
    near the top of this file instead of relying on the browser's
-   default (~1em top+bottom on every <h2>/<h3>/<p>) — that default was
-   the main reason things like the asado cards on the home page felt
-   too spaced out between the title/meta/description/"Participantes:".
+   default (~1em top+bottom on every <h2>/<h3>/<p>) - that default was
+   the main reason things like the asado cards on the home page once
+   felt too spaced out.
    ===================================================================== */
 
 * {
@@ -37,92 +44,110 @@
 }
 
 :root {
-    --color-bg: #33281c;          /* page background — walnut wood, not near-black */
-    --color-surface: #453524;     /* cards, tables, inputs, modals — saddle leather/oak */
-    --color-surface-alt: #55432e; /* stripes, hover states, filled secondary buttons */
-    --color-border: #6b5640;      /* wood-grain border */
-    --color-text: #f0e6d0;        /* primary text (parchment cream) */
-    --color-text-muted: #c4ac82;  /* secondary text: meta, labels, hints (tan/khaki) */
-    --color-accent: #6e2020;      /* burgundy/scarlet — FILLS: navbar, primary/secondary buttons */
-    --color-accent-hover: #8a2c2c;
-    --color-accent-soft: #46201c; /* subtle accent-tinted background */
-    /* Burgundy is deliberately dark so white/cream text reads clearly
-       ON TOP of it (navbar, filled buttons) — but that same darkness
-       makes it nearly illegible AS text against the walnut-brown
-       surfaces (card titles, links). These two are for TEXT instead:
-       a brighter brick-red (closer to the book's actual Scarlet
-       swatch) with enough contrast to actually read.
-       LIGHTENED in 2.1.0 (UI review): the old #c15a3f measured only
-       2.7:1 against --color-surface (the cards), under the 4.5:1
-       minimum for normal-size text — readable on a monitor indoors,
-       hard on a phone outdoors in sunlight, i.e. exactly where an
-       asado happens. #ea977b is the same brick hue, just lighter:
-       5.2:1 on --color-surface, 6.3:1 on --color-bg, and 4.7:1 on the
-       tables' striped rows (#4b3b2b) - the lightest of the three
-       backgrounds a link sits on, which is what decided the exact
-       value. Hover goes lighter still, so a link still visibly
-       "lights up" under the mouse. */
-    --color-accent-text: #ea977b;
-    --color-accent-text-hover: #f4b29a;
-    /* Brass/gold — used SPARINGLY (a rule, a border trim), never as a
-       body text color or large fill; matches the book's Metallic
-       chapter both in hue and in its explicit warning not to overdo it. */
-    --color-gold: #a3865c;
-    /* Deep hunter green — used in exactly ONE place: the "Añadir Asado"
-       navbar button (.nav-link-add), the single ACTION among otherwise
-       purely navigational links. Muted and dark on purpose, so it reads
-       as old-money billiard felt rather than a bright "success" green
-       that would fight the burgundy. Like --color-accent, this is a
-       FILL with white text on top, never text on a wood surface. */
-    --color-green: #3e5e39;
-    --color-green-hover: #4d7346;
-    --color-error-bg: #4a231e;
-    --color-error-border: #7a3a2e;
-    --color-error-text: #ffb49a;
-    --color-success-bg: #2c3624;  /* muted olive-green, keeps the woody palette instead of a bright green */
-    --color-success-border: #465438;
-    --color-success-text: #c3d9a0;
+    /* ---- 1. BRAND COLOURS (docs/brand/BRAND.md, section 1) ---- */
+    --brasa-burdeo: #6B1D1A;        /* Burdeo Montura - THE brand colour: header, titles, links, what's active */
+    --brasa-pergamino: #F3EBDC;     /* Pergamino - page background; text on burgundy, walnut or green */
+    --brasa-nogal: #2B2019;         /* Nogal - body text */
+    --brasa-cuero: #D6BE98;         /* Cuero Crudo - highlights ONLY on burgundy or walnut, never on a light background */
+    --brasa-verde: #2F4A36;         /* Verde Potrero - "Añadir Asado" and success, nothing else */
+    --brasa-ceniza: #D9D3CA;        /* Gris Ceniza - dividers, card borders */
+    /* UI tints derived from them (never used for the logo) */
+    --brasa-papel: #FBF7EF;         /* Papel - cards, inputs */
+    --brasa-banda: #ECE6DC;         /* Banda - highlighted sections, table stripes, hover */
+    --brasa-burdeo-claro: #F1E1DC;  /* Burdeo claro - background of a selected/active thing */
+    --brasa-ceniza-oscura: #6B635C; /* Ceniza oscura - secondary text, input borders */
+    --brasa-verde-claro: #E3EAE2;   /* Verde claro - success message background */
+    --brasa-cobre: #A9653A;         /* Cobre - 3rd-place medal only (issue #25) */
+    --brasa-texto: #4E443D;         /* Texto secundario - long secondary text */
 
-    /* Content width caps — see .container/.container-wide below. Two
-       tiers: most pages (cards, forms, the activity log) read better
-       at a moderate width, but the two spreadsheet-style pages
-       (Base de Asados, Ubicaciones) genuinely benefit from a lot more
-       horizontal room. Neither affects mobile: below the cap, width:
-       100% already takes over regardless of what the cap is. */
-    /* ---- TYPE SCALE (UI refresh, 2.1.0) ----
-       Six sizes, and every font-size in this file uses one of them.
-       Before this there were TWENTY different sizes (0.5em to 1.7em,
-       six of them between 0.85 and 0.95em), so text hierarchy varied
-       from page to page without meaning anything. In rem, not em: an em
-       size MULTIPLIES when nested (0.85em inside 0.85em = 72%), so the
-       same class could render at different sizes in different places;
-       rem always means the same size, relative to the page's 16px.
-       Roughly a 1.2x step between sizes. */
-    --text-xs: 0.75rem;    /* 12px - tiny caps headers, footer, tags */
-    --text-s: 0.875rem;    /* 14px - secondary text, tables, meta, small buttons */
-    --text-m: 1rem;        /* 16px - body text, inputs, main buttons */
-    --text-l: 1.2rem;      /* 19px - card titles, section titles */
-    --text-xl: 1.5rem;     /* 24px - the brand, meat icons */
-    --text-2xl: 1.75rem;   /* 28px - page titles, stat values */
+    /* ---- 2. ROLES - what every rule below actually uses ---- */
+    --color-bg: var(--brasa-pergamino);             /* page background */
+    --color-surface: var(--brasa-papel);            /* cards, tables, inputs, modals */
+    --color-surface-alt: var(--brasa-banda);        /* stripes, hover, secondary buttons */
+    --color-border: var(--brasa-ceniza);            /* dividers and card edges - decoration only */
+    /* Ceniza (above) is only 1.3:1 on the cream page: fine for a line
+       between two things, too faint for the edge of something you have
+       to FIND, like an input box. Those use this one (5.0:1 on
+       Pergamino), as BRAND.md's mapping table says. */
+    --color-border-strong: var(--brasa-ceniza-oscura);
+    --color-text: var(--brasa-nogal);               /* 13.4:1 on Pergamino, 14.9:1 on Papel */
+    --color-text-muted: var(--brasa-ceniza-oscura); /* 5.0:1 on Pergamino, 5.5:1 on Papel */
+    /* Burgundy plays BOTH roles now. On the old dark theme a dark
+       burgundy fill needed a separate, brighter brick-red for TEXT
+       (dark red on dark wood was unreadable); on cream, the brand
+       burgundy is 9.8:1 as text AND carries cream text on top of it at
+       the same 9.8:1. The two role names are kept anyway, because they
+       answer different questions ("what colour is this fill?" / "what
+       colour is this link?") and could diverge again one day. */
+    --color-accent: var(--brasa-burdeo);            /* FILLS: navbar, primary buttons */
+    --color-accent-hover: #852522;                  /* a step lighter than Burdeo; Pergamino on it 7.6:1 */
+    --color-accent-soft: var(--brasa-burdeo-claro); /* selected things, the points preview box */
+    --color-accent-text: var(--brasa-burdeo);       /* links and clickable text, 9.8:1 on Pergamino */
+    --color-accent-text-hover: #4A1210;             /* links DARKEN on hover on a light page (lightening would lose contrast) */
+    /* Text that sits ON a burgundy (or green) fill - the navbar links,
+       button labels. Pergamino rather than pure white: BRAND.md's own
+       pairing, and pure white looks harsh next to the warm cream page. */
+    --color-on-accent: var(--brasa-pergamino);
+    /* The "you are here" mark in the burgundy navbar (Cuero on Burdeo,
+       6.4:1). Cuero NEVER goes on a light background - 1.5:1, invisible -
+       which is why this role only exists for things drawn on burgundy. */
+    --color-highlight-on-accent: var(--brasa-cuero);
+    /* Verde Potrero: "Añadir Asado" and success, nothing else (BRAND.md).
+       A fill with Pergamino text on top (8.2:1). */
+    --color-green: var(--brasa-verde);
+    --color-green-hover: #3C5D45;
+    /* ERRORS ARE BURGUNDY, NOT RED. A second red would fight the brand
+       colour (BRAND.md section 2), so an error is Burdeo text on Burdeo
+       claro (9.1:1) and ALWAYS carries an icon and a clear message, so
+       it's never recognisable by colour alone. Destructive buttons use
+       the same pair. */
+    --color-error-bg: var(--brasa-burdeo-claro);
+    --color-error-border: #D8B4AC;
+    --color-error-text: var(--brasa-burdeo);
+    --color-success-bg: var(--brasa-verde-claro);
+    --color-success-border: #B9CBBB;
+    --color-success-text: var(--brasa-verde);       /* 8.0:1 on Verde claro */
+
+    /* ---- FONTS (BRAND.md section 4) ---- */
+    --font-title: 'Besley', Georgia, Rockwell, serif;                          /* titles, numbers, rankings */
+    --font-ui: 'Libre Franklin', 'Franklin Gothic Medium', Arial, sans-serif;  /* text, buttons, forms, data */
+
+    /* ---- TYPE SCALE ----
+       Every font-size in this file uses one of these - never a raw size.
+       In rem, not em: an em size MULTIPLIES when nested (0.85em inside
+       0.85em = 72%), so the same class could render at different sizes
+       in different places; rem always means the same size, relative to
+       the page's 16px.
+       3.0.0 moved these to BRAND.md's own scale (label 12, note 13,
+       body 16, section title 18, page title 28, big number 40). 24px
+       isn't on the brand's list but stays for the meat icons, which are
+       pictures rather than text. */
+    --text-xs: 0.75rem;     /* 12px - labels (uppercase), footer, tags */
+    --text-s: 0.8125rem;    /* 13px - notes, secondary text, tables, meta */
+    --text-m: 1rem;         /* 16px - body text, inputs */
+    --text-l: 1.125rem;     /* 18px - card titles, section titles */
+    --text-xl: 1.5rem;      /* 24px - meat icons */
+    --text-2xl: 1.75rem;    /* 28px - page titles */
+    --text-3xl: 2.5rem;     /* 40px - big numbers on stat tiles (Besley Black) */
     /* ---- CORNER RADII ----
-       Three instead of eight (4, 6, 8, 10, 14, 20px...): small for
-       controls, medium for panels, fully round for chips and tags.
-       Consistent corners are much of what makes a UI read as one system.
-       DROP SHADOWS were removed in the same pass: on a background this
-       dark they were nearly invisible, just muddying every panel's
-       edge - the thin wood-coloured border already does the framing. */
+       Three: small for controls, medium for panels, fully round for
+       chips and tags. Consistent corners are much of what makes a UI
+       read as one system. No drop shadows - the brand asks for "no
+       gloss, no premium effects", and a border frames things cleanly. */
     --radius-s: 6px;
     --radius-m: 10px;
     --radius-pill: 999px;
+    /* Content width caps - see .container/.container-wide below. Most
+       pages read better at a moderate width; Base de Asados' wide table
+       opts into more. Neither affects mobile: below the cap, width:
+       100% already takes over. */
     --content-max-width: 900px;
     --content-max-width-wide: 1500px;
-    /* Tells the BROWSER this is a dark theme (UI review, 2.1.0). The
-       browser draws some things itself, outside our CSS: the date
-       picker's calendar, a <select>'s open list, scrollbars, the
-       autofill highlight. Without this line it draws them for a LIGHT
-       page, which is how the white-on-white popups described in
-       CLAUDE.md (Flatpickr's month dropdown) came about. */
-    color-scheme: dark;
+    /* Tells the BROWSER this is a light page, so the things it draws
+       itself (a <select>'s open list, scrollbars, autofill) match. The
+       dark theme had "dark" here; a mismatch between this and the page
+       is how white-on-white popups happen. */
+    color-scheme: light;
 }
 
 /* Generic show/hide utility (JS toggles this class) — used for the
@@ -132,13 +157,28 @@
     display: none;
 }
 
+/* Titles are Besley (BRAND.md section 4). Smaller headings (card and
+   section titles) are Besley Bold in Nogal, the reading colour... */
 h1, h2, h3, h4 {
     margin: 0 0 0.35em 0;
-    font-family: 'EB Garamond', Georgia, 'Times New Roman', serif;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    line-height: 1.25;
+    font-family: var(--font-title);
+    /* Besley's default digits are "old-style" (a 0 sits shorter than an
+       8, like lowercase letters), which made a score like "0.86" look
+       mismatched. Lining figures keep every digit the same height. */
+    font-variant-numeric: lining-nums;
+    font-weight: 700;
+    letter-spacing: 0;
+    line-height: 1.2;
     color: var(--color-text);
+}
+
+/* ...while page and section titles are Besley ExtraBold in Burdeo:
+   "titles and numbers are Burdeo" is one of the contrast rules in
+   BRAND.md section 2 (9.8:1 on Pergamino). */
+h1,
+h2 {
+    font-weight: 800;
+    color: var(--color-accent-text);
 }
 
 /* h1 shares h2's size on purpose (UI review, 2.1.0). Each page's title
@@ -147,7 +187,7 @@ h1, h2, h3, h4 {
    not jump to the browser's bigger default h1 size. */
 h1,
 h2 {
-    font-size: var(--text-2xl); /* EB Garamond is more delicate than a display face at the same size — sized up for presence */
+    font-size: var(--text-2xl); /* BRAND.md "Title 1": 28px */
 }
 
 /* Section headings inside a page (Participantes, Mi Perfil, Historial
@@ -157,7 +197,9 @@ h2 {
    own default h3 size, which is what they always rendered at. One
    class selector beats the bare h1/h2 rule above, whatever the order. */
 .section-title {
-    font-size: var(--text-l);
+    font-size: var(--text-l);     /* BRAND.md "Title 2": 18px, Besley Bold, Nogal */
+    font-weight: 700;
+    color: var(--color-text);
 }
 
 /* Hidden on screen, still read aloud by screen readers. For text only
@@ -181,11 +223,16 @@ h2 {
    app relied on each browser's default ring, which is faint against
    the burgundy navbar. :focus-visible (not :focus) means it appears
    when you move around with the KEYBOARD, not on every mouse click or
-   tap. Cream rather than --color-gold: gold is kept for the navbar's
-   brass rail only (see the colour notes at the top). */
+   tap. Nogal (the text colour) on the light page; inside the burgundy
+   navbar Nogal would be invisible (1.4:1), so there it's Cuero, the
+   brand's highlight-on-burgundy colour. */
 :focus-visible {
     outline: 2px solid var(--color-text);
     outline-offset: 2px;
+}
+
+.navbar :focus-visible {
+    outline-color: var(--color-highlight-on-accent);
 }
 
 p {
@@ -201,7 +248,7 @@ ul, ol {
 }
 
 body {
-    font-family: 'Inter', -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    font-family: var(--font-ui);
     margin: 0;
     background-color: var(--color-bg);
     color: var(--color-text);
@@ -252,12 +299,11 @@ hr {
 
 /* --- Navbar --- */
 .navbar {
+    /* The burgundy header is the first item of BRAND.md's "minimum
+       bar for any screen". The 2.1.0 theme had a thin brass/gold rail
+       under it; Brasa says "no gold", so it's gone - burgundy against
+       the cream page is all the edge it needs. */
     background-color: var(--color-accent);
-    /* A thin brass-rail trim under the navbar — the one deliberately
-       sparing use of --color-gold in the whole app, per the book's own
-       warning that metallic accents lose their impact (and their
-       "elegance") when overused. */
-    border-bottom: 2px solid var(--color-gold);
     padding: 12px 20px;
     display: flex;
     justify-content: space-between;
@@ -270,27 +316,51 @@ hr {
    burgundy navbar was barely legible. */
 .nav-title,
 .nav-title:visited {
-    color: white;
-    font-family: 'EB Garamond', Georgia, serif;
-    font-size: var(--text-xl);
+    color: var(--color-on-accent);
+    font-family: var(--font-title);
+    font-size: var(--text-m);   /* 16px, not 18: the name shares one row with seven links (see the breakpoint note below) */
     font-weight: 700;
-    letter-spacing: 0.02em;
     text-decoration: none;
-    /* The flame mark sits beside the word (UI refresh, 2.1.0). */
+    /* BRAND.md's header: the B (isotipo) in Cuero, then the group's
+       name in Pergamino. NOT the B followed by the word "BRASA": the
+       brand forbids building a horizontal version of the logo, and
+       two separate logo files side by side would be exactly that. The
+       app's name still shows on the login page, in the tab title and
+       as the favicon. */
     display: inline-flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
+    min-width: 0;   /* lets the name below shrink and ellipsize instead of pushing the ☰ button off-screen */
 }
 
 .nav-title:hover {
     text-decoration: none;  /* the global a:hover underline isn't wanted on the logo */
 }
 
-/* The brand flame (templates/_brand.html), sized to the wordmark. */
+/* The group's name next to the B. CAPPED like .nav-username, and for
+   the same reason: the navbar's collapse breakpoint is measured
+   against its exact contents, and an uncapped name of unknown length
+   would make that measurement wrong for every group with a longer
+   name. 15ch fits "Parrilla y Alma"; anything longer ends in "…" with
+   the full name in base.html's title="". Kept this tight on purpose:
+   at 18ch (and 18px) the worst case pushed the breakpoint past 1300px,
+   so ordinary 1280px laptops would have lost the one-row navbar. */
+.nav-group-name {
+    max-width: 15ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The Brasa B in the header (templates/_brand.html). 30px tall:
+   comfortably over BRAND.md's 24px minimum for the B alone, and still
+   inside a 67px navbar. Only the height is set - width:auto keeps the
+   drawing's own proportions (BRAND.md: never stretch the logo). */
 .brand-mark {
-    width: 1.15em;
-    height: 1.15em;
+    height: 30px;
+    width: auto;
     flex: none;
+    display: block;
 }
 
 /* QUIET LINKS (UI refresh, 2.1.0). The links used to be nine filled
@@ -300,7 +370,7 @@ hr {
    Asado" keeps a filled background - it's the one ACTION here. */
 .nav-link,
 .nav-link:visited {
-    color: rgba(255, 255, 255, 0.86);
+    color: color-mix(in srgb, var(--color-on-accent) 86%, transparent);
     background-color: transparent;
     padding: 7px 9px;
     border-radius: var(--radius-s);
@@ -314,7 +384,7 @@ hr {
 
 .nav-link:hover {
     background-color: rgba(255, 255, 255, 0.1);
-    color: white; /* :hover is (0,2,0) too, but be explicit rather than rely on inheriting from above */
+    color: var(--color-on-accent); /* :hover is (0,2,0) too, but be explicit rather than rely on inheriting from above */
     text-decoration: none;
 }
 
@@ -337,7 +407,7 @@ hr {
 .nav-link-add,
 .nav-link-add:visited {
     background-color: var(--color-green);
-    color: white;
+    color: var(--color-on-accent);
     padding: 7px 13px;
 }
 
@@ -347,7 +417,7 @@ hr {
 
 .nav-link-add:hover {
     background-color: var(--color-green-hover);
-    color: white;
+    color: var(--color-on-accent);
 }
 
 /* --- "Current section" highlight (.nav-current) ---
@@ -355,32 +425,31 @@ hr {
    you're actually viewing (see the long comment above the navbar
    there for how the endpoint groups work).
 
-   Uses the brass/gold trim already used for the navbar's own bottom
-   border (--color-gold — a deliberately SPARING accent, per the
-   book's Metallic chapter, see the top of this file) as a bottom
-   "underline", rather than reusing background color for the
+   BRAND.md: "the current section in the header is marked in Cuero
+   Crudo" - the link's text turns Cuero AND it gets a Cuero underline
+   (Cuero on Burdeo is 6.4:1). Two cues rather than colour alone. The
+   underline is used instead of a background colour for the
    indicator. That distinction matters: background-color is already
    how :hover gives its feedback, so if "current" reused it too, a
    hovered-but-not-current link and a resting current link would look
    identical — you'd lose the "this is where I am" signal the moment
    you moved the mouse anywhere near it. box-shadow (not border-bottom)
-   is what draws the gold line: it naturally follows the pill's own
+   is what draws the line: it naturally follows the pill's own
    border-radius (a real border-bottom pokes a square corner out past
    a rounded pill unless you also fight the radius), and unlike
    border-bottom it adds no layout height, so the current link can't
    sit a few pixels lower than its neighbours.
 
    :not(.nav-link-add) keeps this rule off "Añadir Asado" — it needs
-   the SAME gold underline but must keep ITS OWN green fill, not the
+   the SAME underline but must keep ITS OWN green fill, not the
    whitened background below (mixing white into the green would just
    muddy it), so it gets its own follow-up rule instead. */
 .nav-link.nav-current:not(.nav-link-add),
 .nav-link.nav-current:not(.nav-link-add):visited {
-    /* Quiet nav (2.1.0): the current page is full white plus the brass
-       underline - no filled box any more, the underline IS the marker. */
-    box-shadow: inset 0 -2px 0 0 var(--color-gold);
+    /* No filled box: the Cuero text + underline IS the marker. */
+    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
     background-color: transparent;
-    color: white;
+    color: var(--color-highlight-on-accent);
     border-radius: 0;
 }
 
@@ -390,19 +459,14 @@ hr {
 
 .nav-link-add.nav-current,
 .nav-link-add.nav-current:visited {
-    box-shadow: inset 0 -3px 0 0 var(--color-gold);
+    box-shadow: inset 0 -3px 0 0 var(--color-highlight-on-accent);
 }
 
-/* The logo doubles as the "home" link (see home_endpoints in
-   base.html) but isn't a pill like the other nav items — no
-   background to tint, so it gets the same gold underline on its own,
-   with a little padding-bottom so the line sits clear of the
-   Garamond's descenders (the tail on a lowercase "g", etc.) instead
-   of cutting through them. */
-/* The logo no longer gets an underline when you're home: "Inicio"
-   right beside it already shows that, and two brass marks for one page
-   read as a mistake (UI refresh, 2.1.0). The rule stays, deliberately
-   empty of decoration, so the class keeps a documented meaning. */
+/* The logo doubles as the "home" link (see home_endpoints in base.html)
+   but gets no underline when you're home: "Inicio" right beside it
+   already shows that, and two marks for one page read as a mistake
+   (UI refresh, 2.1.0). The rule stays, deliberately empty of
+   decoration, so the class keeps a documented meaning. */
 .nav-title.nav-current,
 .nav-title.nav-current:visited {
     box-shadow: none;
@@ -422,7 +486,7 @@ hr {
     display: none;
     line-height: 0;  /* the SVG menu icon is centred by padding, not by a text line box */
     background-color: rgba(255, 255, 255, 0.12);
-    color: white;
+    color: var(--color-on-accent);
     border: none;
     border-radius: var(--radius-s);
     /* Sized to comfortably clear the ~44px minimum touch target the
@@ -473,7 +537,7 @@ hr {
 }
 
 .nav-username {
-    color: white;
+    color: var(--color-on-accent);
     font-size: var(--text-s);
     opacity: 0.9;
     /* CAPPED, so the navbar's width can't depend on who's logged in.
@@ -495,21 +559,22 @@ hr {
 }
 
 /* --- Navbar: collapsed "☰" presentation on narrow screens ---
-   Note the breakpoint: 1240px, NOT the 480px used by the app's other
+   Note the breakpoint: 1260px, NOT the 480px used by the app's other
    mobile rules at the bottom of this file. Those two numbers answer
    different questions on purpose. 480px is roughly "is this a
    phone?" — the right question for stacking form rows. This one is
    "do the nav links still FIT on one line?", and that has nothing to
    do with what device you're on.
 
-   1240 isn't a guess or a convention — it's measured, and it MOVES
+   1260 isn't a guess or a convention — it's measured, and it MOVES
    WHEN THE LINKS DO. In v2.0.1 the navbar was walked down width by
    width in a real browser with the media query switched off and the
    LONGEST possible display name (which .nav-username's 14ch cap now
    bounds): one clean 67px row down to 1228px, below that the labels
    wrap their own text and it jumps to 104px. 1250 was that worst case
    plus ~20px of margin (2.1.0's quiet navbar re-measured to 1218px,
-   hence 1240 now), because the exact pixel differs a little
+   then 1240; Brasa's fonts and header re-measured to 1240px, hence
+   1260 now), because the exact pixel differs a little
    between browsers and operating systems (font rendering), and an
    exact-to-the-pixel number already failed once — see below.
 
@@ -521,13 +586,19 @@ hr {
    the dependency; the margin covers what one machine's measurement
    can't see.
 
-   **This has now been re-measured TWICE, which is the whole reason
+   **This has now been re-measured FOUR times, which is the whole reason
    it's documented this way**: the number was 1024px with six links,
    became 1125px the moment a seventh link ("🏆 Resumen") was added,
    became 1168px when an eighth ("Inicio") was added, 1250px with
    the name-length fix above, and 1240px with the 2.1.0 quiet navbar
    (text links with line icons + the account group; re-measured: one
-   row down to 1218px with the longest name, +~20px margin) — each time
+   row down to 1218px with the longest name, +~20px margin), and 1260px
+   with Brasa in 3.0.0 (Besley/Libre Franklin, and the GROUP's name
+   now in the header beside the B, capped at 15ch: one clean 57.5px row
+   down to 1240px with the longest display name AND the longest group
+   name, +20px margin. Measure for a row where no label wraps INSIDE its
+   own link - at 18ch the row still measured "one row" at 77px while
+   "Añadir Asado" had quietly broken onto two lines) — each time
    walking a real browser width by width to find the new exact
    boundary, never assumed by extrapolation. Left at any of the older
    numbers, every width between the new and old breakpoints would have
@@ -541,7 +612,7 @@ hr {
    Everything here is a narrow-screen OVERRIDE — the desktop navbar
    above is untouched and stays a plain horizontal row, which is why
    this costs nothing on a PC. */
-@media (max-width: 1240px) {
+@media (max-width: 1260px) {
     /* Lets .navbar-right drop onto its own line below the title and
        the ☰ button, instead of trying to share their row. */
     .navbar {
@@ -901,7 +972,8 @@ hr {
 .asado-form select,
 .asado-form textarea {
     padding: 9px 10px;
-    border: 1px solid var(--color-border);
+    /* The STRONG border: a field must be findable on the cream page (see --color-border-strong). */
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-s);
     font-size: var(--text-m);
     width: 100%;
@@ -1009,7 +1081,7 @@ button {
     font-family: inherit;
     background-color: var(--color-surface-alt);
     color: var(--color-text);
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-border-strong);  /* a button must be findable on the cream page */
     border-radius: var(--radius-s);
     padding: 8px 12px;
     font-size: var(--text-s);
@@ -1025,7 +1097,7 @@ button:hover {
 .primary-button,
 .primary-button:visited {
     background-color: var(--color-accent);
-    color: white;
+    color: var(--color-on-accent);
     border: none;
     padding: 11px;
     border-radius: var(--radius-s);
@@ -1163,6 +1235,43 @@ button:hover {
     padding: 9px 14px;
     border-radius: var(--radius-m);
     margin: 0 0 10px 0;
+}
+
+/* EVERY MESSAGE CARRIES AN ICON (Brasa, 3.0.0). Errors are burgundy now,
+   the same colour as links and titles, so colour can no longer be what
+   says "something went wrong" - BRAND.md section 2: "show errors in
+   Burdeo with an icon and a clear message". Drawn here in CSS, once,
+   rather than added to the ten templates that print a message: the
+   icon is a Lucide line icon (circle-alert / circle-check, ISC, same
+   set as templates/_icons.html) used as a MASK, so it's painted in
+   currentColor - the message's own text colour - and can't drift from
+   it. Decorative (a pseudo-element isn't read by screen readers); the
+   message text says what happened. */
+.error-message,
+.success-message {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5em;
+}
+
+.error-message::before,
+.success-message::before {
+    content: "";
+    flex: none;
+    width: 1.15em;
+    height: 1.15em;
+    margin-top: 0.15em;   /* lines the icon up with the first line of text */
+    background-color: currentColor;
+    -webkit-mask: var(--message-icon) center / contain no-repeat;
+    mask: var(--message-icon) center / contain no-repeat;
+}
+
+.error-message {
+    --message-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' x2='12' y1='8' y2='12'/%3E%3Cline x1='12' x2='12.01' y1='16' y2='16'/%3E%3C/svg%3E");
+}
+
+.success-message {
+    --message-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='m9 12 2 2 4-4'/%3E%3C/svg%3E");
 }
 
 /* --- Weight hints next to dropdowns --- */
@@ -1373,7 +1482,7 @@ button:hover {
    sits under the regions and swallows clicks aimed at the thin ones
    near its edges. */
 .cow-body {
-    fill: var(--color-surface-alt);
+    fill: var(--color-accent);
     pointer-events: none;
 }
 
@@ -1385,16 +1494,21 @@ button:hover {
    left hover and selection competing against a background that was
    already patterned. With one flat silhouette, the only colour on the
    whole drawing is the cut you're pointing at. */
+/* BRASA (3.0.0): the cow is a solid BURGUNDY animal with the cuts
+   ruled on in Pergamino - burgundy is the brand colour, and a cream
+   line on burgundy is one of BRAND.md's approved pairs (9.8:1). On the
+   old dark theme the animal was a wood brown that hovered to burgundy;
+   on a cream page a pale animal would have been barely there. */
 .cow-region {
-    fill: var(--color-surface-alt);
-    stroke: var(--color-text-muted);
+    fill: var(--color-accent);
+    stroke: var(--color-on-accent);
     stroke-width: 0.3;
     cursor: pointer;
     transition: fill 0.12s ease;
 }
 
 .cow-region:hover {
-    fill: var(--color-accent);
+    fill: var(--color-accent-hover);
 }
 
 /* Selected is deliberately BOTH a brighter fill and a light outline,
@@ -1403,7 +1517,9 @@ button:hover {
    second, non-colour cue, the same reason the per-user colour dots
    never appear without a name next to them. */
 .cow-region.is-selected {
-    fill: var(--color-accent-text);
+    /* Cuero on Burdeo (6.4:1): BRAND.md's highlight-on-burgundy colour,
+       the same one that marks the current page in the navbar. */
+    fill: var(--color-highlight-on-accent);
     stroke: var(--color-text);
     stroke-width: 0.6;
 }
@@ -1509,7 +1625,7 @@ button:hover {
 
 .secondary-button:hover {
     background-color: var(--color-accent);
-    color: white;
+    color: var(--color-on-accent);
 }
 
 /* --- Map modal (popup) --- */
@@ -1605,10 +1721,10 @@ button:hover {
 .filter-field select {
     max-width: 100%; /* see min-width on .filter-field above */
     padding: 7px 10px;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-s);
     font-size: var(--text-s);
-    background-color: var(--color-bg);
+    background-color: var(--color-surface);
     color: var(--color-text);
 }
 
@@ -1695,7 +1811,7 @@ button:hover {
 }
 
 .spreadsheet-table tbody tr:nth-child(even) {
-    background-color: rgba(255, 255, 255, 0.03);
+    background-color: var(--color-surface-alt);
 }
 
 /* --- Editable cells (Ubicaciones Existentes) --- */
@@ -1708,9 +1824,9 @@ button:hover {
 .spreadsheet-table input[type="text"],
 .spreadsheet-table input[type="number"] {
     padding: 3px 5px;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-border-strong);
     border-radius: var(--radius-s);
-    background-color: var(--color-bg);
+    background-color: var(--color-surface);
     color: var(--color-text);
     font-size: var(--text-s);
     font-family: inherit;
@@ -1840,7 +1956,7 @@ button:hover {
     /* The currently-sorted column, tinted so it's obvious which one the
        table is ordered by without having to read the arrows. */
     background-color: var(--color-accent);
-    color: white;
+    color: var(--color-on-accent);
 }
 
 .resumen-table thead th.sorted-column .sort-arrow {
@@ -1849,7 +1965,7 @@ button:hover {
 
 .resumen-table thead th.sorted-column .sort-link:hover {
     background-color: var(--color-accent-hover);
-    color: white;
+    color: var(--color-on-accent);
 }
 
 /* Numbers read better right-aligned in a stats table (digits line up
@@ -2034,14 +2150,17 @@ button:hover {
 
 .stat-tile-value {
     display: block;
-    font-family: 'EB Garamond', Georgia, serif;
-    font-size: var(--text-2xl);
-    font-weight: 600;
-    color: var(--color-text);
+    /* BRAND.md "Big number": Besley Black, Burdeo, 40px. */
+    font-family: var(--font-title);
+    font-variant-numeric: lining-nums tabular-nums;  /* same-height digits (see h1-h4), and equal widths so tiles line up */
+    font-size: var(--text-3xl);
+    font-weight: 900;
+    line-height: 1.1;
+    color: var(--color-accent-text);
 }
 
 .stat-tile-of {
-    font-family: 'Inter', -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    font-family: var(--font-ui);
     font-size: var(--text-s);
     font-weight: 400;
     color: var(--color-text-muted);
@@ -2212,7 +2331,7 @@ a:hover {
    names, titles, buttons - stay clean. */
 p a:not([class]) {
     text-decoration: underline;
-    text-decoration-color: rgba(234, 151, 123, 0.45);  /* --color-accent-text, softened */
+    text-decoration-color: color-mix(in srgb, var(--color-accent-text) 45%, transparent);  /* the link colour, softened */
     text-underline-offset: 3px;
     text-decoration-thickness: 1px;
 }
@@ -2308,7 +2427,7 @@ p a:not([class]):hover {
    will do something". */
 .secondary-button,
 .secondary-button:visited {
-    border-color: var(--color-border);
+    border-color: var(--color-border-strong);
     padding: 8px 14px;
 }
 
@@ -2417,19 +2536,20 @@ p a:not([class]):hover {
 
 .login-brand {
     display: flex;
-    align-items: center;
     justify-content: center;
-    gap: 10px;
-    margin-bottom: 18px;
-    font-family: 'EB Garamond', Georgia, serif;
-    font-size: var(--text-2xl);
-    font-weight: 700;
-    color: var(--color-text);
+    margin-bottom: 4px;
 }
 
-.login-brand .brand-mark {
-    width: 1.3em;
-    height: 1.3em;
+/* The full Brasa logo (B + BRASA, docs/brand/logo/brasa-logo-burdeo.svg).
+   BRAND.md section 5: at least 120px wide (this is 150px), and clear
+   space of about 12% of its width on every side - the padding below.
+   Only the width is set; height:auto keeps its proportions. */
+.login-logo {
+    display: block;
+    width: 150px;
+    height: auto;
+    padding: 18px;
+    box-sizing: content-box;
 }
 
 .login-card h1 {
@@ -2449,14 +2569,17 @@ p a:not([class]):hover {
     padding-top: 14px;
     border-top: 1px solid var(--color-border);
     text-align: center;
-    font-family: 'EB Garamond', Georgia, serif;
+    /* Libre Franklin italic, not Besley: Besley is loaded only in its
+       heavy title weights, and a quote set in poster-heavy type would
+       shout. base.html loads Franklin's real italic for this. */
+    font-family: var(--font-ui);
     font-style: italic;
     font-size: var(--text-m);
     color: var(--color-text-muted);
 }
 
 .login-epigraph span {
-    font-family: 'Inter', -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    font-family: var(--font-ui);
     font-style: normal;
     font-size: var(--text-xs);
 }
@@ -2524,7 +2647,7 @@ form + .section-title {
     gap: 10px;
     align-items: baseline;
     padding: 3px 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid var(--color-border);
 }
 
 .participant-list li:first-child {
@@ -2621,8 +2744,10 @@ body > main {
     width: 48px;
     height: 1px;
     margin: 0 auto 10px;
-    background: var(--color-gold);
-    opacity: 0.6;
+    /* Was brass/gold on the dark theme; Brasa says "no gold", so it's
+       a plain Gris Ceniza divider now - one quiet line, decoration only. */
+    background: var(--color-border-strong);
+    opacity: 0.5;
 }
 
 .app-footer-meta {
@@ -2724,9 +2849,8 @@ body > main {
    (<= 480px, the app's "is this a phone?" breakpoint) the same month as
    a plain list instead, since seven ~40px columns can't hold a name.
    Colours follow the rest of the app: asado names are links, so they
-   wear the coral link colour; everything else stays wood and cream.
-   --color-gold is deliberately NOT used for "today" (it's reserved for
-   the navbar rail and the footer rule).
+   wear the burgundy link colour; everything else stays neutral, and
+   "today" is marked with an outline rather than another colour.
    ===================================================================== */
 .calendar {
     margin-bottom: 28px;
@@ -2899,15 +3023,16 @@ body > main {
     opacity: 0.55;
 }
 
-/* Today: outlined in the cream text colour (inset, so the cell keeps
-   its size). Its number is also bold, so it isn't only the outline. */
+/* Today: outlined in Burdeo, the brand's "this is the one that
+   matters right now" colour (inset, so the cell keeps its size). Its
+   number is also bold and burgundy, so it isn't only the outline. */
 .calendar-day-today {
-    box-shadow: inset 0 0 0 2px var(--color-text);
+    box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
 .calendar-day-today .calendar-day-number {
     font-weight: 700;
-    color: var(--color-text);
+    color: var(--color-accent-text);
 }
 
 .calendar-day-head {
@@ -3032,7 +3157,7 @@ body > main {
     align-items: baseline;
     gap: 2px 10px;
     padding: 10px 14px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid var(--color-border);
 }
 
 .calendar-agenda li:first-child {
@@ -3111,7 +3236,7 @@ body > main {
 
     /* The ☰ button: the most-used control on a phone, was 37px tall.
        Only shown in the collapsed-menu presentation, so this can't
-       move the desktop navbar's measured breakpoint (1240px). */
+       move the desktop navbar's measured breakpoint (1260px). */
     .nav-toggle {
         min-width: 44px;
         min-height: 44px;

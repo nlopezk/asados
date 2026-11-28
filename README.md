@@ -1,6 +1,7 @@
-# Asados App
+# Brasa
 
-A Flask + SQLite web app to track "asado" (BBQ) events among groups of
+**Brasa** (the app's name since 3.0.0; the repo and URL are still
+`asados`) is a Flask + SQLite web app to track "asado" (BBQ) events among groups of
 friends: who was there, what was cooked and how, and a points system per
 participant. Since v2.0 one site hosts **several groups**, each with its
 own members, asados and standings, completely separate from the others.
@@ -166,7 +167,7 @@ As_app/
 │   ├── _asado_form.html        (shared create/edit form fields + live points preview)
 │   ├── _location_picker.html   (shared address autocomplete + Leaflet map modal)
 │   ├── _icons.html             (the app's line icons: icon("name") macro, Lucide, ISC)
-│   ├── _brand.html             (the flame brand mark; same drawing as static/favicon.svg)
+│   ├── _brand.html             (the Brasa "B" in the header, from static/brand/)
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
 │   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
@@ -177,8 +178,9 @@ As_app/
 │   ├── activity_log.html       (who created/edited/deleted what, and when)
 │   └── config.html             (profile settings + admin user management)
 ├── static/
-│   ├── style.css           (all the visual styling)
-│   └── favicon.svg         (browser-tab icon: the brand flame)
+│   ├── style.css           (all the visual styling, following docs/brand/BRAND.md)
+│   ├── favicon.svg         (browser-tab icon: the Brasa B on burgundy)
+│   └── brand/              (served copies of the logo masters - never edit, copy over)
 └── .claude/skills/         <- Claude Code skills (development only, never served)
     ├── smoke-test/             (smoke_test.py: checks the whole app on throwaway data)
     ├── new-migration/          (schema-change procedure, template, compare_schema.py)

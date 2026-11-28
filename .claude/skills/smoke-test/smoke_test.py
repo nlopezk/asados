@@ -77,6 +77,10 @@ SWEEP_WIDTHS = [320, 375, 480, 768, 1024, 1280, 1440, 1600]
 # and failed for everyone with a longer one.
 LONG_DISPLAY_NAME = "Administrador Con Un Nombre Larguisimo"
 
+# Same idea for the GROUP's name, which sits in the header since Brasa
+# (3.0.0): longer than .nav-group-name's 18ch cap.
+LONG_GROUP_NAME = "Parrilla de los Amigos de Siempre del Barrio"
+
 
 def navbar_breakpoint():
     """The max-width of the @media block that turns on .nav-toggle (the
@@ -920,6 +924,79 @@ def run_calendar(app_module, tmp, ids):
 
 
 # ---------------------------------------------------------------------
+# BRAND (Brasa, 3.0.0 - issue #23): the rules in docs/brand/BRAND.md
+# that a script can actually check. No browser needed.
+# ---------------------------------------------------------------------
+def _contrast(hex_a, hex_b):
+    """WCAG 2.1 contrast ratio between two "#rrggbb" colours."""
+    def lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    a, b = lum(hex_a), lum(hex_b)
+    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+
+
+def run_brand(app_module, tmp, ids):
+    section("brand: Brasa (docs/brand/BRAND.md)")
+    css = (REPO_ROOT / "static" / "style.css").read_text(encoding="utf-8")
+    root = re.search(r":root\s*\{(.*?)\n\}", css, re.S).group(1)
+    brand = dict(re.findall(r"--brasa-([a-z-]+):\s*(#[0-9A-Fa-f]{6})", root))
+
+    # 1. The brand colours in style.css are BRAND.md's, value for value.
+    doc = (REPO_ROOT / "docs" / "brand" / "BRAND.md").read_text(encoding="utf-8")
+    doc_tokens = dict(re.findall(r"`--brasa-([a-z-]+)`\s*\|[^|]*\|\s*`(#[0-9A-Fa-f]{6})`", doc))
+    check("every --brasa-* colour in BRAND.md is in style.css with the same value",
+          doc_tokens and all(brand.get(k, "").lower() == v.lower() for k, v in doc_tokens.items()),
+          f"differs: {[k for k, v in doc_tokens.items() if brand.get(k, '').lower() != v.lower()]}")
+
+    # 2. No hex colour outside :root - every rule goes through a role
+    #    variable, so the palette can't silently fork. (Comments are
+    #    stripped first: they may quote a colour to explain it.)
+    body = re.sub(r"/\*.*?\*/", "", css.replace(root, ""), flags=re.S)
+    stray = sorted(set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", body)) - set())
+    stray = [h for h in stray if not re.search(r"url\([^)]*" + re.escape(h), body)]
+    check("no hard-coded hex colours in style.css outside :root", not stray, f"found {stray}")
+    check("no leftover gold or pre-3.0.0 fonts in style.css",
+          "--color-gold" not in body and "EB Garamond" not in css and "'Inter'" not in css)
+
+    # 3. Per-user colours: every slot readable on the cream page AND the
+    #    cards (3:1 is the floor for a coloured mark), and none of them is
+    #    the brand burgundy (which means "active" in this UI).
+    for i, colour in enumerate(app_module.USER_COLOR_PALETTE, 1):
+        on_page = _contrast(colour, brand["pergamino"])
+        on_card = _contrast(colour, brand["papel"])
+        check(f"per-user colour {i} ({colour}) is >= 3:1 on Pergamino and Papel",
+              on_page >= 3 and on_card >= 3, f"{on_page:.2f}:1 / {on_card:.2f}:1")
+    check("no per-user colour is the brand burgundy",
+          brand["burdeo"].lower() not in [c.lower() for c in app_module.USER_COLOR_PALETTE])
+
+    # 4. The logo files the app serves are the brand's masters, unchanged
+    #    (BRAND.md: "never redraw the logo"). static/brand/ exists only
+    #    because Flask doesn't serve docs/.
+    served = sorted((REPO_ROOT / "static" / "brand").glob("*.svg"))
+    check("static/brand/ holds at least one logo file", bool(served))
+    for f in served:
+        master = REPO_ROOT / "docs" / "brand" / "logo" / f.name
+        check(f"static/brand/{f.name} is byte-identical to docs/brand/logo/{f.name}",
+              master.exists() and master.read_bytes() == f.read_bytes(),
+              "re-copy it from the master, never edit it by hand")
+
+    # 5. The app calls itself Brasa, and every logo it references exists.
+    c = app_module.app.test_client()
+    page = c.get("/login").get_data(as_text=True)
+    check("the login page's tab title is '... – Brasa'", re.search(r"<title>[^<]*– Brasa</title>", page) is not None)
+    check("the login page shows the full Brasa logo", "brand/brasa-logo-burdeo.svg" in page)
+    login(c, "admin_a", "pw-a")
+    home = c.get("/").get_data(as_text=True)
+    check("the header shows the B and the group's name (not a horizontal B + BRASA lockup)",
+          "brand/brasa-isotipo-cuero.svg" in home and 'class="nav-group-name"' in home
+          and "logotipo" not in home)
+    for ref in sorted(set(re.findall(r"/static/(brand/[^\"']+\.svg|favicon\.svg)", page + home))):
+        check(f"/static/{ref} is served", c.get(f"/static/{ref}").status_code == 200)
+
+
+# ---------------------------------------------------------------------
 # --real-copy: every page against a SNAPSHOT of the real data
 # ---------------------------------------------------------------------
 def run_real_copy(app_module, tmp):
@@ -1072,6 +1149,10 @@ def run_browser(app_module, tmp):
     name_db.execute("UPDATE users SET name = ? WHERE username = 'admin_a'", (LONG_DISPLAY_NAME,))
     name_db.commit()
     name_db.close()
+    acc = sqlite3.connect(os.path.join(tmp, "accounts.db"))
+    acc.execute("UPDATE asado_groups SET name = ? WHERE slug = 'grupo-a'", (LONG_GROUP_NAME,))
+    acc.commit()
+    acc.close()
     bp = navbar_breakpoint()
     widths = sorted(set(SWEEP_WIDTHS) | {bp, bp + 1})
 
@@ -1111,10 +1192,20 @@ def run_browser(app_module, tmp):
                     page.goto(base + "/", wait_until="networkidle")
                     toggle = page.is_visible(".nav-toggle")
                     height = page.evaluate("document.querySelector('.navbar').getBoundingClientRect().height")
+                    # A row can stay "one row" while a label quietly breaks
+                    # onto two lines INSIDE its own link (3.0.0: measured
+                    # 77px, under the 80px limit, with "Añadir Asado"
+                    # wrapped). So also require every link to be the same
+                    # height - a wrapped label makes its link taller.
+                    link_heights = page.evaluate(
+                        "[...document.querySelectorAll('.navbar-right .nav-link')]"
+                        ".map(e => e.getBoundingClientRect().height)")
+                    spread = max(link_heights) - min(link_heights) if link_heights else 0
                     if width == bp + 1:
-                        check(f"{width}px (just above the breakpoint), longest name: links in one row",
-                              not toggle and height < 80,
-                              f"toggle visible={toggle}, navbar {height:.0f}px - re-measure the breakpoint (see style.css)")
+                        check(f"{width}px (just above the breakpoint), longest names: links in one row, no label wrapped",
+                              not toggle and height < 80 and spread < 2,
+                              f"toggle visible={toggle}, navbar {height:.0f}px, link heights differ by {spread:.0f}px"
+                              " - re-measure the breakpoint (see style.css)")
                     else:
                         check(f"{width}px (the breakpoint): hamburger menu takes over", toggle,
                               f"the {bp}px media query isn't applying")
@@ -1178,6 +1269,7 @@ def main():
         run_record_module(app_module, tmp, ids)
         run_planned(app_module, tmp, ids)
         run_calendar(app_module, tmp, ids)
+        run_brand(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:
