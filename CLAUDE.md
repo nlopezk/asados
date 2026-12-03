@@ -133,6 +133,29 @@ step), update WORKFLOW.md in the same change. It deliberately repeats
 the deploy migration list (section 7.2) and a cheat sheet (section 11),
 so those are the two places most likely to drift.
 
+## Research library: books, PDFs, webpages, other repos
+
+Background reading the user feeds in lives in two places
+(`docs/research/README.md` has the full procedure and a note template):
+- **Originals go in `references/`** (`books/`, `web/`, `repos/`),
+  which is gitignored. The repo is public and most of this material is
+  copyrighted, so an original never gets committed - not even "just
+  for now". Save webpages as a dated copy; record a cloned repo's
+  commit.
+- **Our notes go in `docs/research/<source>.md`**, committed: source,
+  where the original is, licence, date read, what it informed, then
+  findings in our own words with page numbers or anchors. Add a row to
+  the README's index for every new note.
+- **Read the note first; open the original only when the note doesn't
+  answer the question.** When you do read an original, update its note
+  with what you found, so the next session doesn't have to read it
+  again.
+- **A source's licence decides what may be copied into this repo.**
+  MIT/BSD/ISC code can be borrowed with its notice; share-alike (GPL,
+  CC BY-SA) cannot (same reason as the cow chart in "Cortes de
+  vacuno"); no licence means look, don't copy.
+- A decision a source leads to still goes in an ADR (`docs/adr/`).
+
 ## Collaboration: branches, pull requests, one releaser
 
 Since Nov 2026 a second person contributes (`augustohechem`, write
@@ -2535,9 +2558,10 @@ Until 3.0.0, `static/style.css` targeted a specific look — walnut-wood browns 
 leather tones for backgrounds/surfaces, a burgundy/scarlet red as the
 accent, a muted brass/gold used sparingly for trim. This wasn't
 invented from a mood board: it was revised after actually studying
-`extras/The Designer's Dictionary of Color` (Sean Adams) — a real PDF
-in this repo, no text layer (image-only pages), opened by rendering
-pages to PNG with PyMuPDF and reading them directly. Specific pages
+*The Designer's Dictionary of Color* (Sean Adams) — a PDF with no
+text layer (image-only pages), opened by rendering pages to PNG with
+PyMuPDF and reading them directly. It was never committed and is no
+longer on disk; its note is `docs/research/designers-dictionary-of-color.md`. Specific pages
 that drove decisions, if this direction ever needs revisiting:
 - **Brown chapter** (p.209): "a palette of shades of brown... can read
   as sophisticated and solid" — validated the wood-brown backgrounds.

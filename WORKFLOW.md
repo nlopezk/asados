@@ -38,6 +38,7 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Check that nothing broke | [4](#4-check-review-debug-improve) |
 | Review, debug or improve the code, app or schema | [4.3](#43-review-is-this-code-right) |
 | Change how something looks, or put in a new logo from the committee | [4.8](#48-changing-how-it-looks-the-brasa-brand) |
+| Give Claude a book, PDF, webpage or another project to learn from | [4.9](#49-giving-claude-reading-material-books-pdfs-webpages-repos) |
 | Change the database (new table/column) | [5](#5-changing-the-database-shape) |
 | Save my work without releasing | [6](#6-save-your-work-commit-without-a-release) |
 | Put a new version on the live site | [7](#7-release-and-deploy) |
@@ -278,6 +279,25 @@ it's live, so any visual change is checked against it.
 | Put in a NEW logo the committee sent | Put the new SVGs in `docs/brand/logo/` (same file names), then copy the ones the app uses over the copies in `static/brand/` (**PowerShell**): `Copy-Item docs\brand\logo\brasa-isotipo-cuero.svg, docs\brand\logo\brasa-logo-burdeo.svg static\brand\`. Then ask Claude to rebuild `static/favicon.svg` from the new B. The smoke test checks the copies are identical to the masters. |
 | Check a change at phone and desktop size | `python .claude/skills/smoke-test/smoke_test.py --browser` (PowerShell): it prints a folder of screenshots at 375px and 1600px. |
 | Change the navbar (add/remove/rename a link) | Tell Claude: the navbar's breakpoint (1260px) must be **re-measured**, not guessed. |
+
+### 4.9 Giving Claude reading material (books, PDFs, webpages, repos)
+
+The **original** goes in the `references` folder on your PC; Claude
+writes a short **note** about it in `docs/research/`, and that note is
+what gets committed and reused. Full details: `docs/research/README.md`.
+
+| I want to give Claude... | Do |
+|---|---|
+| A PDF or book | Put the file in `references/books/`, then in **Claude**: `Read references/books/<file>.pdf and write a research note on <what you want from it>.` |
+| A webpage | In **Claude**: `Save <URL> to references/web and write a research note on it.` |
+| Another GitHub project | In **Claude**: `Clone <URL> into references/repos and write a research note on <what to learn from it>.` |
+| Something it read before | Just ask. Claude reads the note in `docs/research/` first. |
+
+- **Never commit anything in `references`.** Git already ignores it,
+  because the repo is public and books are copyrighted.
+- **Back up `references` to the NAS now and then.** Git won't, and the
+  color book's PDF was lost this way once.
+- The new note goes on a branch and a pull request like any change (6, 12).
 
 ---
 
@@ -603,6 +623,7 @@ first letters and the menu fills in the rest).
 | `mp:improve-codebase-architecture` | Periodic upkeep report (4.5) |
 | `/simplify` | Tidy what you just changed (4.5) |
 | `mp:domain-modeling` | Pin down what a word means in this app (4.6) |
+| `Read references/... and write a research note` | Feed Claude a book, PDF, webpage or repo (4.9) |
 | `/new-migration ...` | Change the database shape (5) |
 | `/release` | Ship a new version (then do 7.2) |
 | `mp:ask-matt` | "Which of these do I need?" |

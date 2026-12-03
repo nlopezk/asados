@@ -43,6 +43,14 @@ cloudinary.txt
 # the same as "safe from `git add .`".
 config beta.py
 
+# --- Reference material: kept locally, never committed ---------------
+# Books, PDFs, saved webpages and cloned projects fed to Claude as
+# background reading. Most of it is copyrighted and this repo is
+# PUBLIC, so the ORIGINALS stay in this local folder (back it up to the
+# NAS: git won't). What gets committed is our own short notes about
+# each source, in docs/research/ (see docs/research/README.md).
+references/
+
 # --- Python / editor noise -------------------------------------------
 __pycache__/
 *.pyc
