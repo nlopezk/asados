@@ -710,9 +710,11 @@ yet, just one Flask app with a handful of routes:
   see "Fotos (#28)" below
 - `/cortes` (`cortes_page`) — "Cortes de Vacuno": a read-only
   reference list of the individual beef cuts, plus the non-beef icon
-  legend. The only route in this app that touches no database at all
-  (everything it shows comes from `config.py`). See "Cortes de vacuno"
-  below
+  legend. Touches no database at all (everything it shows comes from
+  `config.py`). See "Cortes de vacuno" below
+- `/calculadora` (`calculadora_page`) — "Calculadora de Asado": how
+  much to buy for a group. Also touches no database. See "Calculadora
+  de Asado" below
 
 Data model (`schema.sql`): `users` ← `participations` → `asados` ←
 `asado_tipo_carne`, all classic many-to-many junction tables. `users`
@@ -869,6 +871,46 @@ uses the same `config.py` — the user's call for now). If per-group
 weights come, they must stay frozen at save time, and the FORMULA must
 never become editable from the browser: it runs through `eval()`,
 which is only safe because only the developer edits it.
+
+### Calculadora de Asado — a planning aid, its numbers in one block
+`/calculadora` answers "how much do we buy?": kilos of meat split by
+type, plus charcoal, bread, drinks, salads and salt, from the guests
+(men / women / children), plated lunch or picoteo, charcoal or gas, and
+the meats ticked. `calculadora.py` + `templates/calculadora.html`.
+
+- **Every number is in the PARÁMETROS block at the top of
+  `calculadora.py`**; the maths below it only reads those names. The
+  user plans to replace version 1's numbers with the group's own, so
+  that edit must stay one block in one file - same idea as config.py's
+  FORMULA. If a new parameter is added, put it in that block and make
+  the page's "Cómo se calcula" line read it too (it's built from the
+  parameters so it can't go stale).
+- **Version 1's numbers are Corrales del Sur's** (a Chilean butcher's
+  public calculator): rules and the places its prose disagrees with
+  its code are in `docs/research/corralesdelsur-calculadora-de-asado.md`.
+  That page has no licence: the rules were re-implemented from scratch,
+  none of its JavaScript or wording was copied, and the page credits it
+  in a note. Its shop layer (products, prices, cart) was left out.
+- **Server-side, a GET form**: the maths runs in Python, never also in
+  JS (same reason as `/api/points`), and a result is a URL you can send
+  to the group. The − / + buttons are the only JavaScript; they change
+  the number box and nothing else, and are hidden until the script
+  runs. A hidden `calcular=1` tells "first visit" (show defaults) from
+  "submitted with every meat unticked" (count as vacuno alone).
+- **`leer_entrada()` never raises and never echoes**: counts are
+  clamped to 0..MAX_PERSONAS, unknown choices fall back to defaults,
+  unknown meats are dropped. Only dictionary keys reach the page.
+- **Nothing is saved and nothing scores.** It doesn't read the group's
+  asados either; using the group's own history as parameters (e.g. its
+  real kg per person) would be a deliberate next step.
+- **Reached from a "Calculadora" button next to "Añadir Asado" on the
+  home page**, not the navbar (a new link means re-measuring the
+  navbar breakpoint). Quantities are Besley in Burdeo; option chips
+  follow BRAND.md's active state (Burdeo border and text on Burdeo
+  claro) plus a check icon; every control is 44px tall at any width.
+- Tested in smoke-test section 15 (worked examples for every rule,
+  malformed URLs, the page), proven to fail when a parameter changes;
+  `/calculadora` is in the `--browser` sweep.
 
 ### Tipo de Carne is multi-select — a junction table, not a CSV string
 An asado can have more than one Tipo de Carne (minimum one) — e.g. both

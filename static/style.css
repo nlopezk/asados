@@ -2609,8 +2609,18 @@ form + .section-title {
     margin: 0;
 }
 
-.section-header .primary-button {
+.section-header .primary-button,
+.section-header .secondary-button {
     margin-top: 0;
+}
+
+/* More than one button on the heading's row (home: Calculadora +
+   Añadir Asado): kept together on the right, wrapping as a pair. */
+.section-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 
 /* --- Home cards (#19) --- */
@@ -3468,6 +3478,296 @@ body > main {
         height: 120px;
         margin: 8px 0;
     }
+}
+
+/* =====================================================================
+   CALCULADORA DE ASADO - templates/calculadora.html, calculadora.py
+   Form and result side by side on a computer, stacked on a phone, with
+   flex + flex-wrap and no media query (the app's usual pattern). Every
+   control here is at least 44px tall on ANY screen, and the number
+   boxes use 16px text, so this page needs nothing from the touch/phone
+   section below.
+   ===================================================================== */
+
+.calc-intro {
+    color: var(--color-text-muted);
+    margin-bottom: 18px;
+}
+
+.calc-layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 20px;
+}
+
+/* The form: a Papel panel, like the asado form. 320px basis so form
+   and result share a 900px page; below ~680px the result wraps under. */
+.calc-form {
+    flex: 1 1 320px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    padding: 16px 18px;
+}
+
+.calc-result {
+    flex: 1 1 320px;
+    min-width: 0;   /* lets long text wrap instead of widening the column */
+}
+
+/* Each question is a <fieldset> (so a screen reader announces "Tipo de
+   asado" before its options); the browser's default groove border and
+   padding are removed and the gaps between questions are dividers. */
+.calc-group {
+    border: none;
+    margin: 0;
+    padding: 0 0 14px 0;
+    min-width: 0;
+}
+
+.calc-group + .calc-group {
+    border-top: 1px solid var(--color-border);
+    padding-top: 12px;
+}
+
+/* BRAND.md "Label": 12px bold uppercase, Ceniza oscura.
+   float + full width takes the legend OUT of the fieldset's border: a
+   legend normally sits inside the top border line, which drew the
+   divider as a stray line running on after "TIPO DE ASADO". */
+.calc-group legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+    margin-bottom: 8px;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+}
+
+.calc-hint {
+    font-size: var(--text-s);
+    font-weight: 400;
+    color: var(--color-text-muted);
+}
+
+.calc-group legend + * {
+    clear: both;   /* start below the floated legend */
+}
+
+.calc-legend-hint {
+    margin: -4px 0 8px 0;
+}
+
+/* --- Guest counters: name on the left, − [n] + on the right ---
+   Never wraps, so all three rows look the same on every screen: the
+   stepper keeps its size and the label column takes what's left, with
+   the hint ("Hasta ~12 años") on its own line under the name. Measured
+   to fit at 320px. */
+.calc-counter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.calc-counter label {
+    min-width: 0;
+    font-weight: 600;
+}
+
+.calc-counter .calc-hint {
+    display: block;
+}
+
+.calc-stepper {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.calc-step {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: var(--text-l);
+    font-weight: 700;
+    line-height: 1;
+}
+
+.calc-stepper input {
+    width: 3.5em;
+    height: 44px;
+    text-align: center;
+    font-family: var(--font-ui);
+    font-size: var(--text-m);   /* 16px: also what stops iPhones zooming in on tap */
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-s);
+}
+
+/* --- Option chips (radios and checkboxes) ---
+   The real input is visually hidden but stays focusable and announced;
+   the <span> after it is what you see. BRAND.md "Active state": a
+   chosen chip is a Burdeo border and text on Burdeo claro, and it also
+   shows a check icon, so the choice never rests on colour alone. */
+.calc-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.calc-choice {
+    position: relative;
+    cursor: pointer;
+}
+
+.calc-choice input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+.calc-choice > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: var(--text-m);
+}
+
+.calc-choice:hover > span {
+    background: var(--color-surface-alt);
+}
+
+/* The check icon only appears on the chosen chip. */
+.calc-choice > span .icon {
+    display: none;
+}
+
+.calc-choice input:checked + span {
+    border: 2px solid var(--color-accent-text);
+    padding: 7px 13px;   /* 1px less, so the thicker border doesn't make the chip jump */
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+    font-weight: 600;
+}
+
+.calc-choice input:checked + span .icon {
+    display: inline-block;
+}
+
+/* The hidden input still takes keyboard focus; draw the ring on the chip. */
+.calc-choice input:focus-visible + span {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+}
+
+.calc-emoji {
+    font-size: var(--text-l);
+    line-height: 1;
+}
+
+.calc-submit {
+    min-height: 44px;   /* (icon + text alignment comes from the shared .primary-button rule) */
+    padding: 10px 22px;
+    margin-top: 4px;
+}
+
+/* --- The result --- */
+.calc-total {
+    margin-bottom: 18px;
+}
+
+.calc-section-title {
+    font-size: var(--text-l);   /* BRAND.md "Title 2" */
+    margin: 18px 0 6px 0;
+}
+
+/* A two-column list: what on the left, how much on the right. */
+.calc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+}
+
+.calc-list li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+}
+
+.calc-list li + li {
+    border-top: 1px solid var(--color-border);
+}
+
+.calc-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.calc-item-name {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-weight: 600;
+}
+
+.calc-item-detail {
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+/* Quantities are numbers, so Besley in Burdeo (BRAND.md: "titles and
+   numbers are Burdeo"). Proportional digits, not tabular: each is a
+   standalone figure, and Besley's equal-width digits made "760 g" read
+   as "76 0 g". */
+.calc-qty {
+    flex: none;
+    font-family: var(--font-title);
+    font-variant-numeric: lining-nums;
+    font-size: var(--text-l);
+    font-weight: 800;
+    color: var(--color-accent-text);
+    white-space: nowrap;
+}
+
+/* BRAND.md "Note": 13px, Ceniza oscura. */
+.calc-note {
+    margin-top: 12px;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.calc-source {
+    margin-top: 24px;
+}
+
+.calc-empty {
+    padding: 16px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
 }
 
 /* =====================================================================

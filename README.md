@@ -147,6 +147,7 @@ As_app/
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
 ├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
+├── calculadora.py          <- Calculadora de Asado: its parameters (EDIT HERE) and its maths
 ├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
 ├── vaca_svg.svg            <- SOURCE artwork for the cow diagram (edit this in Inkscape)
 ├── build_cow_partial.py    <- Turns vaca_svg.svg into templates/_cow_svg.html
@@ -175,6 +176,7 @@ As_app/
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
 │   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
+│   ├── calculadora.html        (how much meat, charcoal, bread and drinks to buy)
 │   ├── user_profile.html       (one person's stats, chart and history)
 │   ├── resumen.html            (standings table, sortable + filterable)
 │   ├── base_asados.html        (flat spreadsheet view + CSV export)
@@ -238,6 +240,12 @@ As_app/
   record it. `/cortes` shows the same diagram as a read-only
   reference, plus the icon legend for the other meat types. The cuts
   are descriptive only — **they never affect points**.
+- **Calculadora de Asado** (`/calculadora`, from the home page) — how
+  much meat to buy, split by type, plus charcoal, bread, drinks, salad
+  and salt, from the number of guests and the kind of asado. Its
+  numbers all live at the top of `calculadora.py`; version 1 uses the
+  rules of Corrales del Sur's public calculator. Saves nothing, never
+  affects points.
 - **Ubicaciones** (`/ubicaciones`) — a reusable pool of saved places to
   quick-fill the asado form, so a recurring spot doesn't need retyping.
 - **Registro de Actividad** (`/actividad`) — who created, edited, or deleted
