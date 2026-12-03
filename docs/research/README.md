@@ -31,6 +31,7 @@ spreadsheet). Same rule as the rest of the repo.
 | Source | Kind | Note | Original | Used for |
 |---|---|---|---|---|
 | Sean Adams, *The Designer's Dictionary of Color* | Book (PDF, image-only) | [designers-dictionary-of-color.md](designers-dictionary-of-color.md) | Missing (was `extras/`) | The pre-Brasa dark theme (history) |
+| Corrales del Sur, *Calculadora de Asado* | Webpage + its JavaScript | [corralesdelsur-calculadora-de-asado.md](corralesdelsur-calculadora-de-asado.md) | `references/web/2026-12-03-corralesdelsur-calculadora/` | Brasa's own `/calculadora` (first version) |
 
 Add a row for every new note.
 
