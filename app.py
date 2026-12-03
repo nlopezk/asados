@@ -42,6 +42,7 @@ from activity_log import now_timestamp
 import asado_record
 from asado_record import parse_decimal
 import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
 from accounts import (
     connect_existing, group_db_path, find_account_by_username, resolve_membership,
     find_group_by_export_token, create_member_account, delete_member_account,
@@ -2111,6 +2112,39 @@ def cortes_page():
         cortes_options=cortes_alfabeticos(),
         cortes_nombres={slug: nombre for nombre, slug in CORTES_VACUNO.items() if slug},
         iconos_tipo_carne=ICONOS_TIPO_CARNE,
+    )
+
+
+@app.route("/calculadora")
+@login_required
+def calculadora_page():
+    """
+    "Calculadora de Asado": how much meat (split by type), charcoal,
+    bread, drinks, salad and salt to buy for a group. All the maths and
+    every parameter live in calculadora.py; this route only reads the
+    query string and renders.
+
+    A plain GET form, like Resumen's filters: the result is a URL you
+    can bookmark or send to the group, the back button works, and no
+    JavaScript copy of the maths exists to drift from the Python one.
+
+    Like /cortes it touches no database and saves nothing. Reached from
+    a button on the home page rather than the navbar (a new nav link
+    would mean re-measuring the navbar's breakpoint - see CLAUDE.md).
+    """
+    entrada = calculadora.leer_entrada(request.args)
+    return render_template(
+        "calculadora.html",
+        entrada=entrada,
+        resultado=calculadora.calcular(entrada),
+        carnes=calculadora.CARNES,
+        modalidades=calculadora.MODALIDADES,
+        parrillas=calculadora.PARRILLAS,
+        max_personas=calculadora.MAX_PERSONAS,
+        gramos_por_porcion=calculadora.GRAMOS_POR_PORCION,   # for the "Cómo se calcula" line
+        factor_persona=calculadora.FACTOR_PERSONA,
+        fmt_kg=calculadora.fmt_kg,
+        fmt_num=calculadora.fmt_num,
     )
 
 
