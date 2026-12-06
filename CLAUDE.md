@@ -209,9 +209,10 @@ in real use and other friend groups wanted their own.
 Phase 4's leaderboard shipped as the "Resumen" page and its charting
 shipped in 1.2.0 — **Plotly, not the Chart.js the roadmap floated**
 (see "Resumen's chart" for why), now used on both `/resumen` and
-`/usuario/<id>`. The only thing ever dropped from Phase 4 is a
-dashboard/KPI tile row, which is still open as GitHub issue #1 (the
-wishlist moved from CHANGELOG.md to GitHub Issues in Oct 2026).
+`/usuario/<id>`. The last missing piece of Phase 4, a row of headline
+KPI tiles, was built for GitHub issue #1 (see "Resumen's headline
+tiles" below; the wishlist moved from CHANGELOG.md to GitHub Issues in
+Oct 2026).
 Phases 5 and 6 were deliberately done out of order, ahead of Phase 4,
 at the user's request. Phase 7+ has started with photo uploads (3.1.0, #28). Phase 3 deliberately deviated from its
 own description above: editing is open to **every** logged-in user (not
@@ -1800,6 +1801,53 @@ the table sat pinned left with a lopsided empty gap on the right
 instead of centered. Any time you cap a block narrower than its
 container on this app's wide pages, centering needs both properties
 together, not just the cap.
+
+### Resumen's headline tiles — seven numbers, filtered by person (#1)
+`build_resumen_kpis()`, `longest_streak()` and `_leaders()` in app.py,
+the `.resumen-kpis` section at the top of `resumen.html`. Seven tiles,
+the user's own list: Asados, Puntaje total, Puntaje promedio (per
+participation), Cocción preferida, Día preferido, Días desde el último
+asado, Mayor racha. Inspired by the group's old Looker Studio dashboard.
+
+**Their ONE filter is a person** (`?persona=<member id>`, the user's
+call): "Todos" by default (the whole group), or that person's numbers.
+**They ignore the table's Año/Semestre filters** and always cover the
+whole history; that's why they sit ABOVE the table's filter box with
+their own select, and the caption says so. `?persona=` is looked up in
+the group's own members (only those with a confirmed participation are
+offered); anything else silently means "Todos", like a bad `?sort=`.
+Each of the page's two forms carries the other's values in hidden
+inputs, and the header links carry `persona` too. **If you add a
+control to either form, carry it in both directions.**
+
+**Two grains, so two WHERE clauses.** `asado_where` picks ASADOS (for a
+person: the asados they were at) and feeds Asados, Cocción, Día, the
+last asado and the streak. `points_where` picks PARTICIPATIONS (for a
+person: only their own rows) and feeds the two point tiles. Using the
+asado clause for points would add up everyone's points at that
+person's asados; smoke-test section 15 checks exactly that.
+
+**Mayor racha** = the longest run of consecutive calendar days with at
+least one confirmed asado (two asados on one day are one day). Shows
+the most recent run of that length, its dates, and "N veces" when
+several tie. Computed in plain Python (`longest_streak()`), not the SQL
+"gaps and islands" trick, because the loop is far easier to read.
+**Días desde el último asado** counts from `asado_record.today()`
+(Chile), never the server's UTC date.
+
+**Ties are shown, never broken** (`_leaders()`; "A / B" plus "cada uno ·
+empate"); tied weekdays read Monday to Sunday, like the calendar
+(`(dow + 6) % 7`, since SQLite's `%w` is Sunday-first and
+`DIAS_SEMANA_SQLITE` is indexed in SQLite's order). Word values use
+`.stat-tile-value-text`, one size down from the big number.
+`.resumen-kpis .stat-tile` has a 140px basis so all seven fit one
+desktop row at Resumen's 1180px.
+
+Not in this issue, kept as ideas on the team's Trello: the old
+dashboard's records page (a "muro de la fama"), "Puntaje Perfecto",
+a per-person month heatmap (closer to issue #4) and a map of asados.
+Tested in smoke-test section 15, against a group whose answers are
+worked out by hand.
 
 ### Resumen's chart — cumulative points over time, one step-line per user
 Below the standings table, a Plotly line chart plots every user's

@@ -2451,6 +2451,162 @@ def activity_log_page():
     )
 
 
+# Full Spanish weekday names in SQLite's strftime('%w') order, where
+# 0 is SUNDAY (not Monday, unlike DIAS_SEMANA above, which is in the
+# calendar's display order). Indexed by that number, so it must stay
+# in this order: build_resumen_kpis() looks the day up by position.
+DIAS_SEMANA_SQLITE = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
+
+def _leaders(rows):
+    """
+    Given rows of (label, count) sorted by count DESCENDING, return every
+    label tied for first place plus that count: (["Leña y/o Carbón"], 124),
+    or (["Sábado", "Domingo"], 40) on a tie. ([], 0) when there are none.
+
+    Ties are SHOWN, never broken. Picking one winner by name would quietly
+    decide it on a technicality, and the project's rule is that the
+    competition has to be fair and transparent.
+    """
+    if not rows:
+        return [], 0
+    top = rows[0][1]
+    return [row[0] for row in rows if row[1] == top], top
+
+
+def longest_streak(iso_dates):
+    """
+    The longest run of CONSECUTIVE calendar days in iso_dates (any order,
+    duplicates fine - two asados on one day are still one day). Returns
+    (length, first_day, last_day) as (int, date, date), picking the MOST
+    RECENT run when several share the longest length, plus how many runs
+    share it: (length, first, last, ties). (0, None, None, 0) for no dates.
+
+    Plain Python rather than SQL: the "gaps and islands" query that does
+    this in SQLite works, but is much harder to read than this loop for
+    anyone learning, and the list is a few hundred dates at most.
+    """
+    days = sorted({date.fromisoformat(d) for d in iso_dates})
+    if not days:
+        return 0, None, None, 0
+    best_len, best_first, best_last, ties = 0, None, None, 0
+    run_first = prev = days[0]
+    # The sentinel None at the end closes the last run inside the loop,
+    # so there's no separate "and don't forget the final run" step.
+    for day in days[1:] + [None]:
+        if day is not None and (day - prev).days == 1:
+            prev = day
+            continue
+        run_len = (prev - run_first).days + 1
+        # A LATER run of the same length replaces the earlier one (the
+        # elif below): the tile shows the most recent time it was reached.
+        if run_len > best_len:
+            best_len, best_first, best_last, ties = run_len, run_first, prev, 1
+        elif run_len == best_len:
+            best_first, best_last, ties = run_first, prev, ties + 1
+        if day is not None:
+            run_first = prev = day
+    return best_len, best_first, best_last, ties
+
+
+def build_resumen_kpis(db, user_id=None):
+    """
+    The headline tiles at the top of Resumen (issue #1): Asados, Puntaje
+    Total, Puntaje Promedio, Cocción Preferida, Día Preferido, Días desde
+    el último asado, Mayor racha.
+
+    THEIR ONE FILTER IS A PERSON (the user's call): user_id=None means the
+    whole group, a member id means "that person's numbers". They do NOT
+    follow the standings table's Año/Semestre filters - always the whole
+    history - and the page says so. Only confirmed asados count, as in
+    every total in this app (ONLY_CONFIRMED, issue #17).
+
+    Two different WHERE clauses, because the tiles have two grains:
+    - asado_where: which ASADOS count. For a person, the asados they took
+      part in. Used for Asados, Cocción, Día, the last asado and the
+      streak - a big asado doesn't weigh more than a small one.
+    - points_where: which PARTICIPATIONS count. For a person, only their
+      own rows. Using asado_where here instead would add up EVERYONE's
+      points at that person's asados, which is a different (and wrong)
+      number. Puntaje Total and Promedio use this one.
+
+    Returns a dict; "leader" entries are (labels, count) from _leaders(),
+    so the template prints ties as "A / B".
+    """
+    asado_conditions, asado_params = [ONLY_CONFIRMED], []
+    points_conditions, points_params = [ONLY_CONFIRMED], []
+    if user_id is not None:
+        asado_conditions.append(
+            "asados.id IN (SELECT asado_id FROM participations WHERE user_id = ?)")
+        asado_params.append(user_id)
+        points_conditions.append("participations.user_id = ?")
+        points_params.append(user_id)
+    asado_where = " WHERE " + " AND ".join(asado_conditions)
+    points_where = " WHERE " + " AND ".join(points_conditions)
+
+    total_asados = db.execute(
+        f"SELECT COUNT(*) FROM asados {asado_where}", asado_params
+    ).fetchone()[0]
+
+    total_points, avg_points = db.execute(
+        f"""
+        SELECT SUM(participations.points), AVG(participations.points)
+        FROM participations
+        JOIN asados ON participations.asado_id = asados.id
+        {points_where}
+        """,
+        points_params,
+    ).fetchone()
+
+    coccion = _leaders(db.execute(
+        f"""
+        SELECT coccion, COUNT(*) AS n FROM asados {asado_where}
+        GROUP BY coccion ORDER BY n DESC, coccion ASC
+        """,
+        asado_params,
+    ).fetchall())
+
+    # strftime('%w') gives the weekday as "0".."6" with 0 = Sunday; the
+    # number becomes a Spanish name here in Python, since SQLite has no
+    # idea of day names in any language. Ties are ordered Monday to
+    # Sunday, like the calendar: (dow + 6) % 7 turns SQLite's
+    # Sunday-first 0..6 into Monday-first 0..6.
+    dia_rows = db.execute(
+        f"""
+        SELECT CAST(strftime('%w', asados.date) AS INTEGER) AS dow, COUNT(*) AS n
+        FROM asados {asado_where}
+        GROUP BY dow ORDER BY n DESC, (dow + 6) % 7 ASC
+        """,
+        asado_params,
+    ).fetchall()
+    dia = _leaders([(DIAS_SEMANA_SQLITE[row[0]], row[1]) for row in dia_rows])
+
+    # Every distinct date, oldest first: the streak needs them all, and the
+    # last one is also the "último asado". Confirmed asados are never in
+    # the future (a future one is planned by definition), so the newest
+    # date is always today or earlier.
+    dates = [row[0] for row in db.execute(
+        f"SELECT DISTINCT asados.date FROM asados {asado_where} ORDER BY asados.date",
+        asado_params,
+    ).fetchall()]
+    last_date = date.fromisoformat(dates[-1]) if dates else None
+    # Chile's "today" (asado_record.today()), never date.today(): the
+    # server runs on UTC, which would add a day every evening.
+    days_since_last = (asado_record.today() - last_date).days if last_date else None
+
+    streak_len, streak_first, streak_last, streak_ties = longest_streak(dates)
+
+    return {
+        "total_asados": total_asados,
+        "total_points": total_points,    # None when there are no participations
+        "avg_points": avg_points,        # None when there are no participations
+        "coccion": coccion,
+        "dia": dia,
+        "last_date": last_date,
+        "days_since_last": days_since_last,
+        "streak": {"days": streak_len, "first": streak_first, "last": streak_last, "ties": streak_ties},
+    }
+
+
 @app.route("/resumen")
 @login_required
 def resumen_page():
@@ -2562,6 +2718,25 @@ def resumen_page():
         params,
     ).fetchall()
 
+    # The tiles' own filter (#1): ?persona=<member id>. Looked up in this
+    # group's users table rather than trusted - anything that isn't a
+    # whole number naming a real member means "the whole group", silently,
+    # the same way a bad ?sort= falls back to the default. Only members
+    # with at least one confirmed participation are offered: picking
+    # someone who has never been to an asado would show a row of dashes.
+    kpi_people = db.execute(
+        f"""
+        SELECT DISTINCT users.id, users.name
+        FROM users
+        JOIN participations ON participations.user_id = users.id
+        JOIN asados ON participations.asado_id = asados.id
+        WHERE {ONLY_CONFIRMED}
+        ORDER BY users.name
+        """
+    ).fetchall()
+    persona_arg = request.args.get("persona", "").strip()
+    kpi_person = next((p for p in kpi_people if persona_arg.isdigit() and p["id"] == int(persona_arg)), None)
+
     # Same "only years that actually have an asado" approach as index(),
     # rather than hardcoding a range of years - CONFIRMED asados only, so
     # a planned asado next year doesn't add a year with nothing in it.
@@ -2580,6 +2755,11 @@ def resumen_page():
         selected_semester=semester_filter,
         sort_key=sort_key,
         direction=direction,
+        # The headline tiles (#1) have their OWN filter, a person, and
+        # ignore Año/Semestre - see build_resumen_kpis().
+        kpis=build_resumen_kpis(db, kpi_person["id"] if kpi_person else None),
+        kpi_person=kpi_person,
+        kpi_people=kpi_people,
         # See build_resumen_chart_data()'s own docstring for why this
         # is computed from the FULL history, not the year/semester
         # filters above (rows/available_years/etc. all respect them;

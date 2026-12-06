@@ -2164,6 +2164,63 @@ button:hover {
     color: var(--color-accent-text);
 }
 
+/* Resumen's headline tiles (#1) reuse .stat-tile-row/.stat-tile above;
+   these few rules are only what's new there.
+
+   .stat-tile-value-text: for tiles whose value is a WORD (a person, a
+   cocción, a Tipo de Carne, a weekday) rather than a number. At the
+   big --text-2xl number size, "Leña y/o Carbón" or a tie like
+   "Sábado / Domingo" took three lines and made its tile tower over the
+   rest of the row; one step down keeps it to two. overflow-wrap so a
+   long single word can never push the tile wider than the screen.
+   Cocción preferida and Día preferido use it. */
+.stat-tile-value-text {
+    font-size: var(--text-l);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+/* The small line under a value: "124 asados", "por participación".
+   Muted ink, never the series colour (dataviz: text wears text tokens). */
+.stat-tile-detail {
+    display: block;
+    margin-top: 4px;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+}
+
+/* Resumen's tiles block sits ABOVE the table's Año/Semestre filters,
+   with its own "Persona" select beside its heading, so the two filters
+   read as two separate things (the tiles ignore Año/Semestre). */
+.resumen-kpis {
+    margin-bottom: 26px;
+}
+
+.resumen-kpis-header {
+    display: flex;
+    flex-wrap: wrap;            /* the select drops under the heading on a phone */
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px 20px;
+    margin-bottom: 12px;
+}
+
+.resumen-kpis-title {
+    margin: 0;
+}
+
+/* Seven tiles: the shared 160px basis wraps the seventh onto a row of
+   its own at Resumen's 1180px width ((1180 - 6 gaps of 14px) / 7 is
+   about 156px). 140px fits all seven in one row on a desktop and still
+   gives two per row on a phone. */
+.resumen-kpis .stat-tile {
+    flex-basis: 140px;
+}
+
+.resumen-kpis .stat-tile-row {
+    margin-bottom: 0;
+}
+
 .stat-tile-of {
     font-family: var(--font-ui);
     font-size: var(--text-s);

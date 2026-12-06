@@ -1494,6 +1494,130 @@ def run_browser(app_module, tmp):
 
 
 # ---------------------------------------------------------------------
+def run_kpis(app_module, tmp, ids):
+    """Resumen's headline tiles (issue #1). A group of its own with a
+    handful of asados whose answers are worked out by hand, so every tile
+    is checked against a number decided here, not against the same SQL
+    that produced it. The tiles' one filter is a person (?persona=); they
+    ignore the table's Año/Semestre filters."""
+    import datetime as dt
+    import config
+    import manage_groups
+    import asado_record as ar
+    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from werkzeug.security import generate_password_hash
+
+    section("15. Resumen headline tiles (issue #1)")
+    D = dt.date.fromisoformat
+
+    # --- the pure helpers ---
+    check("_leaders([]) -> ([], 0)", app_module._leaders([]) == ([], 0))
+    check("_leaders() keeps EVERY label tied for first",
+          app_module._leaders([("a", 2), ("b", 2), ("c", 1)]) == (["a", "b"], 2))
+    ls = app_module.longest_streak
+    check("longest_streak([]) -> nothing", ls([]) == (0, None, None, 0))
+    check("longest_streak(): two asados on one day are ONE day",
+          ls(["2026-01-01", "2026-01-01"]) == (1, D("2026-01-01"), D("2026-01-01"), 1))
+    check("longest_streak(): 3 consecutive days, order doesn't matter",
+          ls(["2026-01-03", "2026-01-01", "2026-01-02", "2026-01-09"])[:3] == (3, D("2026-01-01"), D("2026-01-03")))
+    check("longest_streak(): across a month end counts as consecutive",
+          ls(["2026-01-31", "2026-02-01"])[0] == 2)
+    check("longest_streak(): equal runs -> the MOST RECENT, and how many tie",
+          ls(["2026-01-01", "2026-01-02", "2026-03-01", "2026-03-02"]) == (2, D("2026-03-01"), D("2026-03-02"), 2))
+
+    # --- a group with known answers ---
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.create("grupo-kpi", "Grupo KPI", "kpi_ana", "pw-k", "Ana")
+    accounts_db = connect_existing("accounts.db")
+    db = connect_existing(group_db_path("grupo-kpi"))
+    db.row_factory = sqlite3.Row
+    group = find_group_by_slug(accounts_db, "grupo-kpi")
+    _, beto = create_member_account(accounts_db, db, group["id"], "kpi_beto",
+                                    generate_password_hash("pw-b"), "Beto", "normal")
+    ana = db.execute("SELECT id FROM users WHERE username = 'kpi_ana'").fetchone()["id"]
+    actor = ar.Actor(user_id=ana, name="Ana")
+    lena, _, gas = list(config.COCCION_WEIGHTS)       # "Leña y/o Carbón", "Ahumado", "Gas"
+    beef = list(config.TIPO_CARNE_WEIGHTS)[0]
+    asador, comensal = list(config.ROL_WEIGHTS)[0], list(config.ROL_WEIGHTS)[-1]
+    sup, loc = list(config.SUPERFICIE_WEIGHTS)[0], list(config.LOCAL_WEIGHTS)[0]
+
+    def make(day, coccion, participants):
+        return ar.create(db, ar.AsadoInput(date=day, nombre=f"KPI {day}", tipos_carne=[beef], coccion=coccion,
+                                           superficie=sup, local=loc, participants=participants), actor)
+
+    # Sat 7, Sun 8, Mon 9 March 2026 (a 3-day group streak), Wed 12 Aug
+    # 2026, Sun 4 May 2025.
+    make("2026-03-07", lena, [(ana, asador), (beto, comensal)])
+    make("2026-03-08", lena, [(ana, asador)])
+    make("2026-03-09", gas, [(beto, asador)])
+    make("2026-08-12", gas, [(ana, asador)])
+    make("2025-05-04", gas, [(beto, asador)])
+    # PLANNED asados that would change every answer if they counted (#17).
+    future = (ar.today() + dt.timedelta(days=40)).isoformat()
+    make(future, gas, [(beto, asador)])
+    make((ar.today() + dt.timedelta(days=41)).isoformat(), gas, [(beto, asador)])
+    today = ar.today()
+
+    def own_points(member):
+        return [r[0] for r in db.execute(
+            "SELECT points FROM participations JOIN asados ON asados.id = asado_id "
+            "WHERE status = 'confirmado' AND user_id = ?", (member,))]
+
+    every = app_module.build_resumen_kpis(db)
+    all_points = [r[0] for r in db.execute(
+        "SELECT points FROM participations JOIN asados ON asados.id = asado_id WHERE status = 'confirmado'")]
+    check("group: 5 asados (the planned ones left out)", every["total_asados"] == 5, every["total_asados"])
+    check("group: Puntaje total = sum of every confirmed participation",
+          abs(every["total_points"] - sum(all_points)) < 1e-9)
+    check("group: Puntaje promedio = their mean", abs(every["avg_points"] - sum(all_points) / len(all_points)) < 1e-9)
+    check("group: Cocción preferida = Gas, 3", every["coccion"] == ([gas], 3), every["coccion"])
+    check("group: Día preferido = Domingo, 2", every["dia"] == (["Domingo"], 2), every["dia"])
+    check("group: último asado 2026-08-12, days counted from Chile's today",
+          every["last_date"] == D("2026-08-12") and every["days_since_last"] == (today - D("2026-08-12")).days)
+    check("group: Mayor racha = 3 days, 7 to 9 March 2026",
+          every["streak"] == {"days": 3, "first": D("2026-03-07"), "last": D("2026-03-09"), "ties": 1}, every["streak"])
+
+    a = app_module.build_resumen_kpis(db, ana)
+    check("Ana: 3 asados (only the ones she was at)", a["total_asados"] == 3, a["total_asados"])
+    check("Ana: Puntaje total = HER points only, not everyone's at her asados",
+          abs(a["total_points"] - sum(own_points(ana))) < 1e-9 and a["total_points"] < sum(all_points))
+    check("Ana: Cocción = Leña, 2", a["coccion"] == ([lena], 2), a["coccion"])
+    check("Ana: a three-way Día tie, listed Monday to Sunday",
+          a["dia"] == (["Miércoles", "Sábado", "Domingo"], 1), a["dia"])
+    check("Ana: Mayor racha = 2 days (7-8 March)", (a["streak"]["days"], a["streak"]["last"]) == (2, D("2026-03-08")))
+    b = app_module.build_resumen_kpis(db, beto)
+    check("Beto: último asado is HIS (2026-03-09), not the group's", b["last_date"] == D("2026-03-09"), b["last_date"])
+    check("Beto: no two days in a row -> racha 1, three single days tie",
+          (b["streak"]["days"], b["streak"]["ties"]) == (1, 3), b["streak"])
+    db.close()
+    accounts_db.close()
+
+    # --- the page ---
+    c = app_module.app.test_client()
+    login(c, "kpi_ana", "pw-k")
+    flat = lambda url: re.sub(r"\s+", " ", c.get(url).get_data(as_text=True))
+    # Just the row of tiles: the Persona form ABOVE it legitimately
+    # carries ?year= in a hidden input, so the whole section differs.
+    tiles = lambda html: html[html.find('class="stat-tile-row"'):html.find("</section>", html.find('class="stat-tile-row"'))]
+    page = flat("/resumen")
+    check("/resumen shows the seven tiles", all(t in page for t in (
+        ">Asados<", ">Puntaje total<", ">Puntaje promedio<", ">Cocción preferida<", ">Día preferido<",
+        ">Días desde el último asado<", ">Mayor racha<")))
+    check("...for the whole group by default", "Indicadores del grupo" in page)
+    check("...the streak with its dates", "3 días" in page and "07-03 al 09-03-2026" in page)
+    check("...a Persona select listing both members", f'<option value="{beto}"' in page and f'<option value="{ana}"' in page)
+    beto_page = flat(f"/resumen?persona={beto}")
+    check("?persona=<Beto>: the tiles switch to Beto", "Indicadores de Beto" in beto_page
+          and f'<option value="{beto}" selected' in beto_page)
+    check("?persona=<Beto>: the table's filter form and header links keep persona",
+          f'name="persona" value="{beto}"' in beto_page and f"persona={beto}" in beto_page)
+    for bad in ("abc", "99999", "-1", "<b>"):
+        check(f"?persona={bad!r} -> the whole group, no error", "Indicadores del grupo" in flat(f"/resumen?persona={bad}"))
+    check("the tiles IGNORE ?year= (same tiles with and without it)",
+          tiles(flat("/resumen?year=2025")) == tiles(page))
+    check("...but the table still follows ?year=", flat("/resumen?year=2025") != page)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Smoke-test the asados app against throwaway data.")
     parser.add_argument("--real-copy", action="store_true", help="also browse every page against a COPY of the real data")
@@ -1521,6 +1645,7 @@ def main():
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
+        run_kpis(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:

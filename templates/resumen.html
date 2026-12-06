@@ -39,6 +39,107 @@
      used here. -->
 <script src="https://cdn.jsdelivr.net/npm/plotly.js-cartesian-dist-min@2.35.2/plotly-cartesian.min.js"></script>
 
+{# HEADLINE TILES (issue #1): seven numbers that answer "how are we
+   doing?" before anyone reads the table: Asados, Puntaje Total, Puntaje
+   Promedio, Cocción Preferida, Día Preferido, Días desde el último
+   asado, Mayor racha.
+
+   THEIR ONE FILTER IS A PERSON, and it is theirs alone: "Todos" (the
+   default) shows the whole group, picking someone shows that person's
+   numbers. They do NOT follow the table's Año/Semestre filters below -
+   always the whole history - which is why they sit ABOVE that filter
+   box, with their own control, and the caption says so. Built by
+   build_resumen_kpis() in app.py.
+
+   Each of the two forms on this page carries the OTHER one's values in
+   hidden inputs (and the header links carry persona), so changing one
+   filter never silently resets the other - same rule as sort/dir.
+
+   Same .stat-tile markup as the profile page. Tiles whose value is a
+   WORD use .stat-tile-value-text (one size down), with the count under
+   it in .stat-tile-detail. Ties are printed, never broken: "A / B". #}
+{% macro leader_tile(label, leader) %}
+    {% set labels, count = leader %}
+    <div class="stat-tile">
+        <span class="stat-tile-label">{{ label }}</span>
+        {% if labels %}
+            <span class="stat-tile-value stat-tile-value-text">{{ labels | join(" / ") }}</span>
+            <span class="stat-tile-detail">{{ count }} {{ "asado" if count == 1 else "asados" }}{% if labels|length > 1 %} cada uno · empate{% endif %}</span>
+        {% else %}
+            <span class="stat-tile-value stat-tile-value-text">—</span>
+        {% endif %}
+    </div>
+{% endmacro %}
+
+{% if kpi_people %}
+<section class="resumen-kpis" aria-labelledby="resumen-kpis-title">
+    <div class="resumen-kpis-header">
+        <h2 id="resumen-kpis-title" class="resumen-kpis-title">
+            {% if kpi_person %}Indicadores de {{ kpi_person.name }}{% else %}Indicadores del grupo{% endif %}
+        </h2>
+        <form method="GET" action="{{ url_for('resumen_page') }}" class="filter-field resumen-kpis-filter">
+            <label for="filter_persona">Persona</label>
+            <select id="filter_persona" name="persona" onchange="this.form.submit()">
+                <option value="">Todos</option>
+                {% for person in kpi_people %}
+                    <option value="{{ person.id }}" {% if kpi_person and kpi_person.id == person.id %}selected{% endif %}>{{ person.name }}</option>
+                {% endfor %}
+            </select>
+            {% if selected_year %}<input type="hidden" name="year" value="{{ selected_year }}">{% endif %}
+            {% if selected_semester %}<input type="hidden" name="semester" value="{{ selected_semester }}">{% endif %}
+            <input type="hidden" name="sort" value="{{ sort_key }}">
+            <input type="hidden" name="dir" value="{{ direction }}">
+        </form>
+    </div>
+    <div class="stat-tile-row">
+        <div class="stat-tile">
+            <span class="stat-tile-label">Asados</span>
+            <span class="stat-tile-value">{{ kpis.total_asados }}</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-tile-label">Puntaje total</span>
+            <span class="stat-tile-value">{% if kpis.total_points is not none %}{{ kpis.total_points | round(2) }}{% else %}—{% endif %}</span>
+        </div>
+        <div class="stat-tile">
+            <span class="stat-tile-label">Puntaje promedio</span>
+            <span class="stat-tile-value">{% if kpis.avg_points is not none %}{{ kpis.avg_points | round(2) }}{% else %}—{% endif %}</span>
+            <span class="stat-tile-detail">por participación</span>
+        </div>
+        {{ leader_tile("Cocción preferida", kpis.coccion) }}
+        {{ leader_tile("Día preferido", kpis.dia) }}
+        <div class="stat-tile">
+            <span class="stat-tile-label">Días desde el último asado</span>
+            {% if kpis.days_since_last is not none %}
+                <span class="stat-tile-value">{{ kpis.days_since_last }}</span>
+                <span class="stat-tile-detail">{% if kpis.days_since_last == 0 %}fue hoy{% else %}el {{ kpis.last_date.strftime("%d-%m-%Y") }}{% endif %}</span>
+            {% else %}
+                <span class="stat-tile-value">—</span>
+            {% endif %}
+        </div>
+        <div class="stat-tile">
+            <span class="stat-tile-label">Mayor racha</span>
+            {% if kpis.streak.days %}
+                <span class="stat-tile-value">{{ kpis.streak.days }} {{ "día" if kpis.streak.days == 1 else "días" }}</span>
+                <span class="stat-tile-detail">
+                    {%- if kpis.streak.days == 1 -%}
+                        sin días seguidos todavía
+                    {%- else -%}
+                        {# Same year: print it once ("12-11 al 14-11-2025"), so the range fits two lines. #}
+                        {{ kpis.streak.first.strftime("%d-%m" if kpis.streak.first.year == kpis.streak.last.year else "%d-%m-%Y") }} al {{ kpis.streak.last.strftime("%d-%m-%Y") }}{% if kpis.streak.ties > 1 %} · {{ kpis.streak.ties }} veces{% endif %}
+                    {%- endif -%}
+                </span>
+            {% else %}
+                <span class="stat-tile-value">—</span>
+            {% endif %}
+        </div>
+    </div>
+    <p class="resumen-note resumen-kpis-note">
+        Toda la historia{% if kpi_person %} de {{ kpi_person.name }}{% else %} del grupo{% endif %}, solo asados confirmados.
+        Mayor racha = días seguidos con al menos un asado. Estas tarjetas no dependen de los filtros de Año y Semestre de la tabla.
+    </p>
+</section>
+{% endif %}
+
 <!-- FILTERS: a plain GET form, same bookmarkable-URL approach as the
      home page's filters (?year=...&semester=...) — app.py's
      resumen_page() reads these query params to narrow the SQL. Both
@@ -77,8 +178,9 @@
     </div>
     <input type="hidden" name="sort" value="{{ sort_key }}">
     <input type="hidden" name="dir" value="{{ direction }}">
+    {% if kpi_person %}<input type="hidden" name="persona" value="{{ kpi_person.id }}">{% endif %}
     {% if selected_year or selected_semester %}
-        <a href="{{ url_for('resumen_page', sort=sort_key, dir=direction) }}" class="filter-clear">{{ icon("x") }}Limpiar filtros</a>
+        <a href="{{ url_for('resumen_page', sort=sort_key, dir=direction, persona=kpi_person.id if kpi_person else none) }}" class="filter-clear">{{ icon("x") }}Limpiar filtros</a>
     {% endif %}
 </form>
 
@@ -89,6 +191,7 @@
         <p class="empty-state">Todavía no hay participaciones registradas.</p>
     {% endif %}
 {% else %}
+
     <!-- SORTABLE HEADERS, done as plain links rather than JavaScript.
 
          Each <th> is an <a> back to this same page carrying the sort
@@ -130,7 +233,7 @@
         {% set next_dir = ('asc' if direction == 'desc' else 'desc') if is_active else default_dir %}
         <th class="{% if is_active %}sorted-column{% endif %}">
             <a class="sort-link"
-               href="{{ url_for('resumen_page', sort=key, dir=next_dir, year=selected_year or none, semester=selected_semester or none) }}">
+               href="{{ url_for('resumen_page', sort=key, dir=next_dir, year=selected_year or none, semester=selected_semester or none, persona=kpi_person.id if kpi_person else none) }}">
                 {{ label }}<span class="sort-arrow">{% if is_active %}{{ icon('chevron-up' if direction == 'asc' else 'chevron-down') }}{% else %}{{ icon('chevrons-up-down') }}{% endif %}</span>
             </a>
         </th>
