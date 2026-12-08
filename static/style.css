@@ -113,6 +113,20 @@
        Pergamino (--color-on-accent), 13.4:1. */
     --color-photo-backdrop: var(--brasa-nogal);
 
+    /* Podium medals (BRAND.md section 3, issue #25): Cuero 1st, Ceniza
+       2nd, Cobre 3rd - "earned colour". Used only by .medal-1/2/3. */
+    --color-medal-1: var(--brasa-cuero);
+    --color-medal-2: var(--brasa-ceniza);
+    --color-medal-3: var(--brasa-cobre);
+
+    /* Earned highlights on a dark surface (BRAND.md: Nogal may be an app
+       surface for what the group earns - the leader, records, streaks -
+       in small doses). Text on it is Pergamino (--color-on-accent),
+       highlights Cuero (--color-highlight-on-accent), secondary text
+       Ceniza (this one, 10.7:1 on Nogal). */
+    --color-surface-earned: var(--brasa-nogal);
+    --color-muted-on-dark: var(--brasa-ceniza);
+
     /* ---- FONTS (BRAND.md section 4) ---- */
     --font-title: 'Besley', Georgia, Rockwell, serif;                          /* titles, numbers, rankings */
     --font-ui: 'Libre Franklin', 'Franklin Gothic Medium', Arial, sans-serif;  /* text, buttons, forms, data */
@@ -2030,72 +2044,417 @@ button:hover {
     line-height: 1.45;
 }
 
-/* --- Resumen: cumulative points chart (Plotly) --- */
-.resumen-chart-title {
-    margin-top: 26px;
+/* =====================================================================
+   RESUMEN: THE RANKING (issues #25 and #14)
+   The leader, the positions with their bars and the "Ver la temporada"
+   replay. Everything here follows docs/brand/BRAND.md section 3:
+   - the leader is an EARNED highlight, so it sits on Nogal
+     (--color-surface-earned; BRAND.md allows Nogal as an app surface
+     for earned things, in small doses). On Nogal: Pergamino text, Cuero
+     for the badge and the big number, Ceniza for secondary text - all
+     pairs from BRAND.md's contrast table. Never Burdeo on Nogal (1.4:1);
+   - medals are Cuero (1st), Ceniza (2nd) and Cobre (3rd) with a line
+     icon, each with a Ceniza oscura ring so it shows on the light card;
+   - movement is a line icon + a word in plain ink: no green or red;
+   - the "playing" state of the replay button is the brand's selected
+     chip (Burdeo text and border on Burdeo claro);
+   - no shadows, no gloss, no glass: borders frame things.
+   ===================================================================== */
+.ranking-leader {
+    background: var(--color-surface-earned);
+    color: var(--color-on-accent);             /* Pergamino on Nogal, 13.4:1 */
+    border: 1px solid var(--color-surface-earned);
+    border-radius: var(--radius-m);
+    padding: 18px 20px;
+    margin: 0 0 20px 0;
 }
 
-.resumen-chart-hint {
-    margin: 0 0 10px 0;
+.ranking-leader-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+/* Label style (BRAND.md "Label": uppercase, 0.08em), shared by the badge
+   and the period beside it. */
+.ranking-badge,
+.ranking-period {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+
+.ranking-badge {
+    background: var(--color-highlight-on-accent);
+    color: var(--color-surface-earned);        /* Nogal on Cuero, 8.8:1 */
+    padding: 3px 10px;
+    border-radius: var(--radius-pill);
+}
+
+.ranking-period {
+    color: var(--color-muted-on-dark);         /* Ceniza on Nogal, 10.7:1 */
+}
+
+.ranking-leader-name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 0;
+    font-size: var(--text-l);                  /* BRAND.md "Title 2": 18px */
+}
+
+.ranking-leader-sep {
+    color: var(--color-muted-on-dark);
+}
+
+/* The leader's name links: Pergamino on Nogal (the page's Burdeo link
+   colour would be 1.4:1 here). :visited too, or the browser's own
+   visited colour wins - see CLAUDE.md on link components. */
+.ranking-leader-name a,
+.ranking-leader-name a:visited {
+    color: var(--color-on-accent);
+}
+
+.ranking-leader-name a:hover {
+    color: var(--color-highlight-on-accent);
+}
+
+/* The colour dot's ring takes the card's colour, as on light cards. */
+.ranking-leader .user-color-dot {
+    box-shadow: 0 0 0 1.5px var(--color-surface-earned);
+}
+
+.ranking-leader-points {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 2px 8px;
+    margin: 8px 0 2px 0;
+}
+
+/* BRAND.md "Big number": Besley Black, 40px - in Cuero here, since
+   Burdeo can't sit on Nogal (Cuero on Nogal 8.8:1). */
+.ranking-leader-number {
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-3xl);
+    line-height: 1.1;
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--color-highlight-on-accent);
+}
+
+.ranking-leader-unit,
+.ranking-leader-detail {
+    font-size: var(--text-s);
+    color: var(--color-muted-on-dark);
+}
+
+.ranking-leader-detail {
+    margin: 0;
+}
+
+/* --- Medals: a circle with a line icon --- */
+.medal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+}
+
+.medal .icon {
+    width: 16px;
+    height: 16px;
+}
+
+.medal-1,
+.medal-2,
+.medal-3 {
+    /* The ring is what makes Cuero and Ceniza findable on a light card
+       (on their own they're 1.3-1.5:1 there). */
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.medal-1 { background: var(--color-medal-1); color: var(--color-text); }      /* Nogal on Cuero 8.8:1 */
+.medal-2 { background: var(--color-medal-2); color: var(--color-text); }      /* Nogal on Ceniza 10.7:1 */
+.medal-3 { background: var(--color-medal-3); color: var(--color-on-accent); } /* Pergamino on Cobre 3.9:1, an icon */
+
+/* Places 4+ keep the slot, empty, so every name starts at the same x. */
+.medal-none {
+    visibility: hidden;
+}
+
+/* --- The positions list --- */
+.ranking {
+    margin-bottom: 28px;
+}
+
+.ranking-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 10px;
+}
+
+.ranking-title {
+    margin: 0;
+}
+
+.ranking-since {
+    margin: 0;
     font-size: var(--text-s);
     color: var(--color-text-muted);
 }
 
-/* Same card language as .asado-card/.filter-form — surface background,
-   border, soft shadow — so the chart reads as one more panel on the
-   page instead of a foreign embed. Deliberately capped narrower than
-   the full 1500px .container-wide tier (same reasoning as
-   .resumen-wrapper above it): a chart this wide on a large monitor
-   would just stretch the plotted lines further apart with no gain in
-   readability, and Plotly's own rangeslider/legend/margins were tuned
-   against a ~1300px working width. */
-.resumen-chart-card {
-    max-width: 1300px;
-    margin: 0 auto;
-    padding: 16px;
+.ranking-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-m);
-    /* (drop shadow removed, UI refresh 2.1.0 - see :root) */
+    overflow: hidden;               /* the rows' square corners stay inside the rounded card */
 }
 
-/* Plotly's `responsive: true` config (see resumen.html) makes it
-   re-flow to whatever WIDTH this element resolves to on resize, but
-   Plotly does NOT infer a height from CSS the same way — it renders
-   at whatever pixel height this element actually has at the moment
-   Plotly.newPlot() runs. Setting the height here (rather than via
-   Plotly's own `layout.height`) keeps sizing entirely in CSS, where
-   the rest of this app's responsive breakpoints already live.
-   The height has to fit the WHOLE stack — rangeselector buttons on
-   top, the plot itself, x-axis tick labels, the rangeslider mini-chart
-   underneath, and the legend row below that — not just the plotted
-   area, or the legend/rangeslider get clipped or overlap each other
-   (a real anti-pattern: a fixed height that excludes chart chrome).
-   A first pass at 520px genuinely clipped the legend clean off the
-   render — Playwright screenshots caught it before this ever shipped
-   — 620px was the number that actually fit the full stack, measured
-   the same way. If you change the legend/rangeslider/rangeselector
-   settings in resumen.html, re-measure this rather than assume a
-   number "close enough" still fits. */
-#resumen-chart {
-    width: 100%;
-    height: 620px;
+.ranking-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 16px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface);   /* opaque, so a row sliding past another hides it */
+    position: relative;
+    /* The replay's slide (see the script in resumen.html). Calm, no
+       bounce: the brand is "solid, calm, never flashy". */
+    transition: transform 0.5s ease-out;
+}
+
+.ranking-row:first-child {
+    border-top: 0;
+}
+
+.ranking-place {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+}
+
+.ranking-rank {
+    min-width: 1.6em;
+    text-align: right;
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    line-height: 28px;              /* centred on the medal beside it */
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--color-accent-text);
+}
+
+.ranking-body {
+    flex: 1;
+    min-width: 0;                   /* lets a long name wrap instead of widening the row */
+}
+
+.ranking-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+}
+
+.ranking-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ranking-points {
+    flex: none;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.ranking-points-value {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    font-variant-numeric: lining-nums tabular-nums;
+    color: var(--color-text);
+}
+
+/* The bar: the person's share of the leader's points, in their own
+   identity colour. 4px rounded ends, a quiet Banda track behind. */
+.ranking-track {
+    height: 8px;
+    margin: 6px 0 6px 0;
+    background: var(--color-surface-alt);
+    border-radius: var(--radius-pill);
+    overflow: hidden;
+}
+
+.ranking-bar {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    transition: width 0.5s ease-out;
+}
+
+.ranking-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 14px;
+    margin: 0;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.ranking-move {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-weight: 600;
+    color: var(--color-text);
+}
+
+.ranking-move .icon {
+    width: 14px;
+    height: 14px;
+}
+
+/* While the replay shows a past month, the gap and movement lines
+   describe TODAY, so they're hidden. visibility (not display) keeps
+   their height, so rows don't jump when the replay starts. */
+.ranking-list.is-replaying .ranking-meta {
+    visibility: hidden;
+}
+
+/* --- The replay controls --- */
+.ranking-player {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-top: 12px;
+}
+
+/* A display rule beats the `hidden` attribute, so say it again. */
+.ranking-player[hidden],
+.ranking-today[hidden] {
+    display: none;
+}
+
+/* 44px tall: the minimum comfortable tap target, at the grill. */
+.ranking-play,
+.ranking-today {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    font-weight: 700;
+}
+
+.ranking-play-icon {
+    display: inline-flex;
+}
+
+.ranking-icon-pause,
+.ranking-play.is-playing .ranking-icon-play {
+    display: none;
+}
+
+.ranking-play.is-playing .ranking-icon-pause {
+    display: inline-flex;
+}
+
+/* Playing = the brand's "selected" look. */
+.ranking-play.is-playing {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent);
+    color: var(--color-accent-text);
+}
+
+.ranking-scrub {
+    flex: 1 1 160px;
+    min-height: 44px;
+    margin: 0;
+    accent-color: var(--color-accent);
+}
+
+.ranking-month {
+    min-width: 5.5em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* "Reduce motion": the rows and bars jump instead of sliding. */
+@media (prefers-reduced-motion: reduce) {
+    .ranking-row,
+    .ranking-bar {
+        transition: none;
+    }
+}
+
+/* --- The full table, folded under "Tabla completa" ---
+   Same fold as the home page's calendar (.calendar-summary): the
+   summary is the heading row, with a word + chevron pill at the right. */
+.ranking-table {
+    margin-top: 28px;
+}
+
+.ranking-table-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+    cursor: pointer;
+    list-style: none;
+}
+
+.ranking-table-summary::-webkit-details-marker {
+    display: none;
+}
+
+.ranking-table-title {
+    margin: 0;
+}
+
+.ranking-table-summary:hover .calendar-toggle,
+.ranking-table-summary:focus-visible .calendar-toggle {
+    color: var(--color-text);
+    background: var(--color-surface-alt);
+}
+
+.ranking-table:not([open]) .calendar-toggle-icon {
+    transform: rotate(-90deg);
+}
+
+.ranking-table[open] .ranking-table-closed,
+.ranking-table:not([open]) .ranking-table-open {
+    display: none;
 }
 
 @media (max-width: 480px) {
-    /* NOT less height than desktop — the opposite instinct is the
-       wrong one here (an earlier pass tried 420px assuming a shrunken
-       rangeslider would need less room, and it clipped/overlapped
-       everything). A NARROWER plot forces Plotly to rotate the x-axis
-       date labels diagonally to avoid them overlapping each other,
-       and rotated text needs MORE vertical room than horizontal text,
-       not less — resumen.html's own isNarrow branch adds bottom
-       margin for exactly this. Same height as desktop turned out to
-       be the number that actually fits the full stack without
-       overlap, measured the same screenshot-and-check way as the
-       620px figure above. */
-    #resumen-chart {
-        height: 620px;
+    .ranking-leader {
+        padding: 16px;
+    }
+
+    .ranking-row {
+        gap: 8px;
+        padding: 10px 12px;
     }
 }
 
@@ -2233,12 +2592,11 @@ button:hover {
     margin-top: 8px;
 }
 
-/* Same card language as .resumen-chart-card, but a much shorter fixed
-   height — this chart has no legend/rangeslider/rangeselector to fit
-   (see user_profile.html's own comment on why: a solo trend line
-   doesn't need the period-filtering chrome a 6-line group comparison
-   does), so the whole stack is just the plot + x-axis labels. Measured
-   the same screenshot-and-check way as Resumen's own chart height. */
+/* A panel like the other cards, with a fixed height: Plotly takes its
+   height from this element, not from CSS rules inside the chart. This
+   chart has no legend, rangeslider or rangeselector to fit, so the
+   whole stack is just the plot + x-axis labels (measured with a
+   screenshot). */
 .profile-chart-card {
     max-width: 900px;
     padding: 16px;
@@ -2734,14 +3092,13 @@ form + .section-title {
 }
 
 /* --- One width per page (#21, #23) ---
-   Resumen: every block (filters, table, note, chart) shares one width
+   Resumen: every block (filters, ranking, tiles, table) shares one width
    so their edges line up; it used to be four different widths. */
 .container.container-resumen {
     max-width: 1220px;  /* 1180px of content + the container's 20px padding each side */
 }
 
-.container-resumen .resumen-wrapper,
-.container-resumen .resumen-chart-card {
+.container-resumen .resumen-wrapper {
     max-width: none;
 }
 

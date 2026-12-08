@@ -208,8 +208,8 @@ isn't one of the original phases; it was requested once the app was
 in real use and other friend groups wanted their own.
 Phase 4's leaderboard shipped as the "Resumen" page and its charting
 shipped in 1.2.0 — **Plotly, not the Chart.js the roadmap floated**
-(see "Resumen's chart" for why), now used on both `/resumen` and
-`/usuario/<id>`. The last missing piece of Phase 4, a row of headline
+(see "Resumen's chart" for why), used on `/usuario/<id>` (and on
+`/resumen` until the ranking's replay replaced its line chart, #25). The last missing piece of Phase 4, a row of headline
 KPI tiles, was built for GitHub issue #1 (see "Resumen's headline
 tiles" below; the wishlist moved from CHANGELOG.md to GitHub Issues in
 Oct 2026).
@@ -699,9 +699,11 @@ yet, just one Flask app with a handful of routes:
   `/ubicaciones/<id>/edit` (any logged-in user), `/ubicaciones/<id>/delete`
   (admin-only) — manage the reusable pool of saved locations; see the
   "Recurring locations" section below
-- `/resumen` (`resumen_page`) — "Resumen": the standings/position
-  table, ONE ROW PER USER. Filters by `?year=`/`?semester=` and sorts
-  by `?sort=`/`?dir=`; see the "Resumen" section below
+- `/resumen` (`resumen_page`) — "Resumen": the ranking (leader,
+  positions, "Ver la temporada" replay), the headline tiles, and the
+  standings table, ONE ROW PER USER, folded under "Tabla completa".
+  Filters by `?year=`/`?semester=` and sorts by `?sort=`/`?dir=`; see
+  the "Resumen" sections below
 - `/usuario/<id>` (`user_profile`) — one person's own page: stat
   tiles, a monthly asados-attended bar chart, and their full
   participation history. See "User profiles" below
@@ -1804,15 +1806,15 @@ together, not just the cap.
 
 ### Resumen's headline tiles — seven numbers, filtered by person (#1)
 `build_resumen_kpis()`, `longest_streak()` and `_leaders()` in app.py,
-the `.resumen-kpis` section at the top of `resumen.html`. Seven tiles,
+the `.resumen-kpis` section of `resumen.html` (below the ranking since #25). Seven tiles,
 the user's own list: Asados, Puntaje total, Puntaje promedio (per
 participation), Cocción preferida, Día preferido, Días desde el último
 asado, Mayor racha. Inspired by the group's old Looker Studio dashboard.
 
 **Their ONE filter is a person** (`?persona=<member id>`, the user's
 call): "Todos" by default (the whole group), or that person's numbers.
-**They ignore the table's Año/Semestre filters** and always cover the
-whole history; that's why they sit ABOVE the table's filter box with
+**They ignore the Año/Semestre filters** (which scope the ranking and
+the table) and always cover the whole history; that's why they have
 their own select, and the caption says so. `?persona=` is looked up in
 the group's own members (only those with a confirmed participation are
 offered); anything else silently means "Todos", like a bad `?sort=`.
@@ -1849,7 +1851,72 @@ a per-person month heatmap (closer to issue #4) and a map of asados.
 Tested in smoke-test section 15, against a group whose answers are
 worked out by hand.
 
-### Resumen's chart — cumulative points over time, one step-line per user
+### Resumen's ranking — leader, positions and a replay (#25, #14)
+`build_ranking()` and `competition_ranks()` in app.py, the top of
+`resumen.html`, the "RESUMEN: THE RANKING" block in style.css. Designed
+with the user (mockups compared with Strava's club leaderboard), then
+checked line by line against BRAND.md - the user's rule: **nothing
+against the brand guide**. Page order: Año/Semestre filters, leader,
+Posiciones (+ replay), headline tiles (#1), "Tabla completa".
+
+- **It follows the SAME Año/Semestre filters as the table**:
+  `resumen_page()` passes its own `where_clause`/`params` in, so the two
+  can never disagree about the period. Default is still "Todos"
+  (Histórico), as before.
+- **Ties are SHARED: 1, 2, 2, 4** (`competition_ranks()`, comparing
+  points rounded to 2 decimals so float noise can't split a tie). Tied
+  people are LISTED by name but show the same place. This settles #14's
+  "what breaks a tie?" for the ranking; the home strip and a profile's
+  "Posición" still use their old rules (the rest of #14).
+- **The leader is a dark Nogal card** (`--color-surface-earned`), the
+  user's choice. It relies on BRAND.md allowing Nogal as an app surface
+  for EARNED highlights in small doses (changed in the same round, its
+  own PR: the guide now sets rules, not page designs). On it: Pergamino
+  text, the big number in Besley Black in Cuero, the "Líder" badge Nogal
+  on Cuero, secondary text Ceniza. Never Burdeo on Nogal (1.4:1), which
+  is why its links are Pergamino with their own `:visited` rule.
+- **Medals**: Cuero / Ceniza / Cobre circles (`--color-medal-1/2/3`)
+  with the Lucide `medal` icon and a Ceniza oscura ring, because Cuero
+  and Ceniza alone are 1.3-1.5:1 on a light card. The icon's label says
+  the place in words. Places 4+ carry a hidden icon (`.medal-none`) so
+  the replay only switches a class.
+- **Each row**: place, medal, colour dot + name, a bar (share of the
+  leader's points, in the person's colour), points, the gap to the
+  nearest person with MORE points ("a 0.34 pts de Ana", "Empate · ..."),
+  and movement since the LAST ASADO (one asado, not one day) as a line
+  icon + a word ("sube 2", "baja 1", "nuevo") - never green/red. With a
+  single asado in the period there is no "before", so no movement shows.
+- **The replay ("Ver la temporada") replaced the Plotly line chart.**
+  Same story (who passed whom, and when) as bars that grow month by
+  month and rows that change places. `race.frames[i][j]` is person j's
+  running total at the end of month i, j in the final order; every month
+  between the first and last asado gets a frame. The script ranks each
+  frame with the same 1-2-2-4 rule and animates with FLIP (measure,
+  reorder the `<li>`s, slide from the old spot). Rules from Apple's HIG
+  that shaped it: **it never runs on page load**, only when asked; ~12 s
+  whatever the period (0.25-0.9 s per month); calm `ease-out`, no
+  bounce; with "reduce motion" the rows jump instead of sliding; the
+  controls are 44px tall. Gap/movement lines are hidden (`visibility`,
+  so heights don't jump) while a past month shows, since they describe
+  today. The controls are `hidden` until the script runs (no JS, no
+  dead buttons). "Hoy" puts back the server's exact numbers.
+- **The full table is folded** in a `<details id="tabla">`; it starts
+  open when the URL has `?sort=` and the header links end in `#tabla`,
+  so sorting doesn't fold it shut on you.
+- **No glass, no shadows**: an Apple "Liquid Glass" player was mocked
+  up and dropped - BRAND.md says no gloss or premium effects.
+
+Tested in smoke-test section 16 (a group whose answers are worked out
+by hand: shared places, gaps, movement, "nuevo", month frames, the page)
+and in the `--browser` sweep (play, pause, "Hoy" restores the server's
+order, no JS errors).
+
+### Resumen's chart (REMOVED in #25: history) — cumulative points, one step-line per user
+**This chart is gone from `/resumen`; the ranking's replay replaced
+it.** `build_resumen_chart_data()` was deleted with it. What follows is
+kept because its palette notes still describe `USER_COLOR_PALETTE`, and
+its Plotly lessons still apply to the profile chart.
+
 Below the standings table, a Plotly line chart plots every user's
 running point total across their whole history. Built following this
 repo's `dataviz` skill (form → color → validate → marks → interaction →
@@ -2110,7 +2177,7 @@ bar chart with sum of asados by month"), not kept as a second chart
 alongside it. It COUNTS asados attended per calendar month, not points
 scored — the four stat tiles above it already show the points total,
 and the group-wide points-over-time story already belongs to Resumen's
-own chart (`build_resumen_chart_data()`); this one answers a different
+ranking replay (`build_ranking()`); this one answers a different
 question ("how often have I actually been showing up"), so it
 deliberately doesn't re-plot the same number a second way. One flat
 bar color (this user's own `get_user_color()`), never a magnitude
@@ -2569,7 +2636,7 @@ colours and fonts don't.
   meat icons. The user compared it against the 2.1.0 sizes on the same
   Brasa pages before keeping it.
 - **Per-user colours were replaced** (see "Resumen's chart"); the
-  Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
+  (since removed) Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
   Plotly gives those buttons one text colour for every state, and Nogal
   on Burdeo is 1.4:1. Its toolbar is transparent with the page's colours.
 - **The navbar breakpoint is 1260px** (re-measured; see the navbar
