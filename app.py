@@ -215,115 +215,6 @@ def get_user_color(user_id):
     return USER_COLOR_PALETTE[(user_id - 1) % len(USER_COLOR_PALETTE)]
 
 
-def build_resumen_chart_data(db):
-    """
-    Builds the data for Resumen's "cumulative points over time" chart —
-    one step-line per user, points accumulating as their asados happen.
-
-    Deliberately INDEPENDENT of the page's own ?year=/?semester= filters
-    that scope the standings table above it. Those answer "who's ahead
-    THIS period"; a cumulative total sliced to a period and re-started
-    at 0 answers a much less useful question ("points scored only
-    inside this window", which isn't really "cumulative" any more).
-    Instead the chart always plots the FULL history, and its own
-    pan/zoom/range-selector (see resumen.html) is how a viewer explores
-    a period — a real interactive control, not a second, conflicting
-    filter fighting the one above the table.
-
-    Returns a JSON-serializable dict (plain lists/dicts, never
-    sqlite3.Row — those aren't JSON-serializable), embedded into
-    resumen.html via `{{ chart_data | tojson }}`:
-        {
-            "series": [
-                {"user_id": 1, "name": "...", "color": "#...",
-                 "points": [["2026-01-01", 0.0], ["2026-01-02", 0.8], ...]},
-                ...
-            ],
-        }
-    Empty "series" (no participations at all, ever) is a valid, expected
-    result — resumen.html shows a plain empty-state message instead of
-    an empty chart in that case, same pattern as the table above it.
-
-    THE STEP SHAPE (drawn in resumen.html via Plotly's `shape: 'hv'`)
-    is what makes this an honest picture, not just a stylistic choice:
-    a cumulative total is exactly flat between two asados and jumps
-    EXACTLY on the date of the next one — a straight diagonal line
-    between two points (the plotting default) would imply points
-    trickled in continuously, which never happened.
-
-    WHY EVERY LINE STARTS AT (min_date, 0) AND ENDS AT (max_date, their
-    latest total): so all users sit on the same x-axis start/end and a
-    late-joining or occasional participant reads as "flat, then
-    rising" rather than a line that simply starts mid-chart with no
-    visual way to compare it to someone who's been around since day
-    one. This is honest, not misleading — their real cumulative total
-    on a date before their first asado genuinely was zero.
-
-    CONFIRMED asados only (issue #17): a planned asado has earned
-    nothing yet, so it adds no step to anyone's line.
-    """
-    rows = db.execute(
-        f"""
-        SELECT users.id AS user_id, users.name AS name, asados.date AS date,
-               SUM(participations.points) AS day_points
-        FROM participations
-        JOIN asados ON asados.id = participations.asado_id
-        JOIN users ON users.id = participations.user_id
-        WHERE {ONLY_CONFIRMED}
-        GROUP BY users.id, asados.date
-        ORDER BY users.id, asados.date
-        """
-    ).fetchall()
-
-    if not rows:
-        return {"series": []}
-
-    by_user = collections.OrderedDict()
-    names = {}
-    for r in rows:
-        by_user.setdefault(r["user_id"], []).append((r["date"], r["day_points"]))
-        names[r["user_id"]] = r["name"]
-
-    all_dates = [r["date"] for r in rows]
-    min_date = min(all_dates)
-    max_date = max(all_dates)
-
-    series = []
-    for user_id, day_points in by_user.items():
-        cumulative = 0.0
-        curve = []
-        # Anchor the start: if this user's own first asado is AFTER
-        # the group's earliest one, insert an explicit (min_date, 0)
-        # point so their line starts flat from the same left edge as
-        # everyone else's, instead of only beginning wherever their
-        # own history happens to start.
-        if day_points[0][0] != min_date:
-            curve.append([min_date, 0.0])
-        for date, points_that_day in day_points:
-            cumulative = round(cumulative + points_that_day, 2)
-            curve.append([date, cumulative])
-        # Anchor the end the same way, so every line reaches the same
-        # right edge (flat at their latest total) rather than stopping
-        # dead at whatever date they last happened to attend.
-        if curve[-1][0] != max_date:
-            curve.append([max_date, cumulative])
-
-        series.append({
-            "user_id": user_id,
-            "name": names[user_id],
-            "color": get_user_color(user_id),
-            "points": curve,
-        })
-
-    # Cosmetic, not load-bearing: ordering series highest-final-total
-    # first makes the legend read roughly like the standings table
-    # above it, which is a nicer default than sqlite's GROUP BY order
-    # (by user_id) — but nothing downstream depends on this order.
-    series.sort(key=lambda s: -s["points"][-1][1])
-
-    return {"series": series}
-
-
 def parse_page_number(value):
     """
     Reads a ?page= query param into a valid page number (an integer,
@@ -2451,6 +2342,332 @@ def activity_log_page():
     )
 
 
+# Full Spanish weekday names in SQLite's strftime('%w') order, where
+# 0 is SUNDAY (not Monday, unlike DIAS_SEMANA above, which is in the
+# calendar's display order). Indexed by that number, so it must stay
+# in this order: build_resumen_kpis() looks the day up by position.
+DIAS_SEMANA_SQLITE = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
+
+def _leaders(rows):
+    """
+    Given rows of (label, count) sorted by count DESCENDING, return every
+    label tied for first place plus that count: (["Leña y/o Carbón"], 124),
+    or (["Sábado", "Domingo"], 40) on a tie. ([], 0) when there are none.
+
+    Ties are SHOWN, never broken. Picking one winner by name would quietly
+    decide it on a technicality, and the project's rule is that the
+    competition has to be fair and transparent.
+    """
+    if not rows:
+        return [], 0
+    top = rows[0][1]
+    return [row[0] for row in rows if row[1] == top], top
+
+
+def longest_streak(iso_dates):
+    """
+    The longest run of CONSECUTIVE calendar days in iso_dates (any order,
+    duplicates fine - two asados on one day are still one day). Returns
+    (length, first_day, last_day) as (int, date, date), picking the MOST
+    RECENT run when several share the longest length, plus how many runs
+    share it: (length, first, last, ties). (0, None, None, 0) for no dates.
+
+    Plain Python rather than SQL: the "gaps and islands" query that does
+    this in SQLite works, but is much harder to read than this loop for
+    anyone learning, and the list is a few hundred dates at most.
+    """
+    days = sorted({date.fromisoformat(d) for d in iso_dates})
+    if not days:
+        return 0, None, None, 0
+    best_len, best_first, best_last, ties = 0, None, None, 0
+    run_first = prev = days[0]
+    # The sentinel None at the end closes the last run inside the loop,
+    # so there's no separate "and don't forget the final run" step.
+    for day in days[1:] + [None]:
+        if day is not None and (day - prev).days == 1:
+            prev = day
+            continue
+        run_len = (prev - run_first).days + 1
+        # A LATER run of the same length replaces the earlier one (the
+        # elif below): the tile shows the most recent time it was reached.
+        if run_len > best_len:
+            best_len, best_first, best_last, ties = run_len, run_first, prev, 1
+        elif run_len == best_len:
+            best_first, best_last, ties = run_first, prev, ties + 1
+        if day is not None:
+            run_first = prev = day
+    return best_len, best_first, best_last, ties
+
+
+def build_resumen_kpis(db, user_id=None):
+    """
+    The headline tiles at the top of Resumen (issue #1): Asados, Puntaje
+    Total, Puntaje Promedio, Cocción Preferida, Día Preferido, Días desde
+    el último asado, Mayor racha.
+
+    THEIR ONE FILTER IS A PERSON (the user's call): user_id=None means the
+    whole group, a member id means "that person's numbers". They do NOT
+    follow the standings table's Año/Semestre filters - always the whole
+    history - and the page says so. Only confirmed asados count, as in
+    every total in this app (ONLY_CONFIRMED, issue #17).
+
+    Two different WHERE clauses, because the tiles have two grains:
+    - asado_where: which ASADOS count. For a person, the asados they took
+      part in. Used for Asados, Cocción, Día, the last asado and the
+      streak - a big asado doesn't weigh more than a small one.
+    - points_where: which PARTICIPATIONS count. For a person, only their
+      own rows. Using asado_where here instead would add up EVERYONE's
+      points at that person's asados, which is a different (and wrong)
+      number. Puntaje Total and Promedio use this one.
+
+    Returns a dict; "leader" entries are (labels, count) from _leaders(),
+    so the template prints ties as "A / B".
+    """
+    asado_conditions, asado_params = [ONLY_CONFIRMED], []
+    points_conditions, points_params = [ONLY_CONFIRMED], []
+    if user_id is not None:
+        asado_conditions.append(
+            "asados.id IN (SELECT asado_id FROM participations WHERE user_id = ?)")
+        asado_params.append(user_id)
+        points_conditions.append("participations.user_id = ?")
+        points_params.append(user_id)
+    asado_where = " WHERE " + " AND ".join(asado_conditions)
+    points_where = " WHERE " + " AND ".join(points_conditions)
+
+    total_asados = db.execute(
+        f"SELECT COUNT(*) FROM asados {asado_where}", asado_params
+    ).fetchone()[0]
+
+    total_points, avg_points = db.execute(
+        f"""
+        SELECT SUM(participations.points), AVG(participations.points)
+        FROM participations
+        JOIN asados ON participations.asado_id = asados.id
+        {points_where}
+        """,
+        points_params,
+    ).fetchone()
+
+    coccion = _leaders(db.execute(
+        f"""
+        SELECT coccion, COUNT(*) AS n FROM asados {asado_where}
+        GROUP BY coccion ORDER BY n DESC, coccion ASC
+        """,
+        asado_params,
+    ).fetchall())
+
+    # strftime('%w') gives the weekday as "0".."6" with 0 = Sunday; the
+    # number becomes a Spanish name here in Python, since SQLite has no
+    # idea of day names in any language. Ties are ordered Monday to
+    # Sunday, like the calendar: (dow + 6) % 7 turns SQLite's
+    # Sunday-first 0..6 into Monday-first 0..6.
+    dia_rows = db.execute(
+        f"""
+        SELECT CAST(strftime('%w', asados.date) AS INTEGER) AS dow, COUNT(*) AS n
+        FROM asados {asado_where}
+        GROUP BY dow ORDER BY n DESC, (dow + 6) % 7 ASC
+        """,
+        asado_params,
+    ).fetchall()
+    dia = _leaders([(DIAS_SEMANA_SQLITE[row[0]], row[1]) for row in dia_rows])
+
+    # Every distinct date, oldest first: the streak needs them all, and the
+    # last one is also the "último asado". Confirmed asados are never in
+    # the future (a future one is planned by definition), so the newest
+    # date is always today or earlier.
+    dates = [row[0] for row in db.execute(
+        f"SELECT DISTINCT asados.date FROM asados {asado_where} ORDER BY asados.date",
+        asado_params,
+    ).fetchall()]
+    last_date = date.fromisoformat(dates[-1]) if dates else None
+    # Chile's "today" (asado_record.today()), never date.today(): the
+    # server runs on UTC, which would add a day every evening.
+    days_since_last = (asado_record.today() - last_date).days if last_date else None
+
+    streak_len, streak_first, streak_last, streak_ties = longest_streak(dates)
+
+    return {
+        "total_asados": total_asados,
+        "total_points": total_points,    # None when there are no participations
+        "avg_points": avg_points,        # None when there are no participations
+        "coccion": coccion,
+        "dia": dia,
+        "last_date": last_date,
+        "days_since_last": days_since_last,
+        "streak": {"days": streak_len, "first": streak_first, "last": streak_last, "ties": streak_ties},
+    }
+
+
+# Short Spanish month names for the race's timeline label ("mar 2026").
+# Indexed 1..12, hence the empty first slot.
+MESES_CORTOS = ["", "ene", "feb", "mar", "abr", "may", "jun",
+                "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def competition_ranks(points):
+    """
+    "Standard competition" ranking, the one sport tables use: 1, 2, 2, 4.
+    `points` must already be sorted from highest to lowest. Two people
+    with the same points share a place, and the place after a tie is
+    skipped (two people at #2 means nobody is #3).
+
+    Ties are SHARED, never broken by name or by anything else: breaking
+    them would quietly decide the competition on a technicality. (The
+    list still has to be printed in SOME order, so tied people are
+    listed by name - but they show the same number.)
+
+    Points are compared ROUNDED to 2 decimals, the precision the app
+    stores and shows: a sum of floats can come out as 33.00000000000001
+    for one person and 33.0 for another, which would split a tie that
+    everyone can see is a tie.
+    """
+    rounded = [round(p, 2) for p in points]
+    return [1 + sum(1 for other in rounded if other > mine) for mine in rounded]
+
+
+def build_ranking(db, where_sql, params):
+    """
+    The ranking at the top of Resumen (the "Ranking" redesign, issues #25
+    and #14): the leader, one row per person with their place, a bar, the
+    gap to whoever is ahead and how they moved since the last asado, and
+    the data for the "Ver la temporada" replay.
+
+    It follows the SAME filters as the standings table (Año/Semestre),
+    passed in already built by resumen_page() as `where_sql` + `params`,
+    so the ranking and the table can never disagree about the period.
+    `where_sql` always includes ONLY_CONFIRMED (a planned asado earns
+    nothing, issue #17) and is built only from hard-coded fragments; every
+    submitted value travels in `params`.
+
+    ONE query, every matching participation oldest first, and the rest in
+    plain Python: the totals, the "before the last asado" standings and
+    the month-by-month replay all need the same rows, and a few hundred
+    rows are nothing to loop over. Easier to follow than three clever
+    SQL queries that would each have to repeat the filters.
+
+    Returns None when nobody has points in the period, otherwise a dict:
+        entries      people in ranking order (points desc, then name)
+        leaders      the entries in 1st place (more than one on a tie)
+        lead_margin  how far 1st is ahead of the next place, or None
+        runner_up    the entries right behind the leaders
+        last_asado   {"nombre", "date"} of the latest asado counted
+        race         {"labels": [...], "frames": [[points per entry]...]}
+    """
+    rows = db.execute(
+        f"""
+        SELECT asados.id AS asado_id, asados.nombre AS nombre, asados.date AS date,
+               users.id AS user_id, users.name AS name,
+               participations.rol AS rol, participations.points AS points
+        FROM participations
+        JOIN users ON participations.user_id = users.id
+        JOIN asados ON participations.asado_id = asados.id
+        {where_sql}
+        ORDER BY asados.date, asados.id
+        """,
+        params,
+    ).fetchall()
+    if not rows:
+        return None
+
+    # --- Totals per person -------------------------------------------
+    people = {}
+    for row in rows:
+        person = people.setdefault(row["user_id"], {
+            "user_id": row["user_id"], "name": row["name"],
+            "points": 0.0, "asados": 0, "asador": 0,
+        })
+        person["points"] += row["points"]
+        person["asados"] += 1
+        # "Asador" is the role that grills (config.py's ROL_WEIGHTS);
+        # counting it gives the leader section its "N de asador" line.
+        if row["rol"] == "Asador":
+            person["asador"] += 1
+
+    # Same order as the table's default sort: points, highest first, then
+    # name. round() so float noise can't reorder two people on equal points.
+    entries = sorted(people.values(), key=lambda p: (-round(p["points"], 2), p["name"]))
+    for person in entries:
+        person["points"] = round(person["points"], 2)
+    for person, rank in zip(entries, competition_ranks([p["points"] for p in entries])):
+        person["rank"] = rank
+
+    # --- The gap to whoever is ahead ---------------------------------
+    # "a 3.4 pts de Beto": the nearest person with MORE points. Someone
+    # level with the person above them is "empate" instead - a gap of 0
+    # would read as a typo.
+    for i, person in enumerate(entries):
+        person["gap"], person["ahead"], person["tied"] = None, None, False
+        if person["rank"] == 1:
+            continue
+        ahead = next(p for p in reversed(entries[:i]) if p["points"] > person["points"])
+        person["gap"] = round(ahead["points"] - person["points"], 2)
+        person["ahead"] = ahead["name"]
+        person["tied"] = any(p["points"] == person["points"] for p in entries if p is not person)
+
+    # --- Movement since the last asado -------------------------------
+    # The standings as they were BEFORE the latest asado counted here,
+    # compared with now. One asado (the latest by date, then by id - two
+    # asados on one day are still two asados), not one day. Someone whose
+    # first asado of the period is that one has no "before": "nuevo".
+    last_id = rows[-1]["asado_id"]
+    before = {}
+    for row in rows:
+        if row["asado_id"] != last_id:
+            before[row["user_id"]] = before.get(row["user_id"], 0.0) + row["points"]
+    before_order = sorted(before.items(), key=lambda item: (-round(item[1], 2), people[item[0]]["name"]))
+    before_rank = dict(zip([uid for uid, _ in before_order],
+                           competition_ranks([pts for _, pts in before_order])))
+    # With a single asado in the period there IS no before: everyone
+    # would say "nuevo", which tells nobody anything. Show nothing then.
+    show_movement = bool(before)
+    for person in entries:
+        if not show_movement:
+            person["move"] = None
+        elif person["user_id"] not in before_rank:
+            person["move"] = "nuevo"
+        else:
+            person["move"] = before_rank[person["user_id"]] - person["rank"]
+
+    # --- The replay: cumulative points at the end of each month ------
+    # One frame per calendar month from the first asado's month to the
+    # last one's, every person's running total at the END of that month.
+    # Months with no asado still get a frame (nothing moves, which is
+    # what happened), so the timeline reads as real time. The last frame
+    # is the final standings, equal to entries' points.
+    index_of = {p["user_id"]: i for i, p in enumerate(entries)}
+    first = date.fromisoformat(rows[0]["date"])
+    last = date.fromisoformat(rows[-1]["date"])
+    labels, frames = [], []
+    running = [0.0] * len(entries)
+    pending = iter(rows)
+    row = next(pending, None)
+    year, month = first.year, first.month
+    while (year, month) <= (last.year, last.month):
+        # Add every participation dated in this month. ISO dates compare
+        # correctly as strings, so "YYYY-MM" is a plain prefix check.
+        prefix = f"{year:04d}-{month:02d}"
+        while row is not None and row["date"][:7] == prefix:
+            running[index_of[row["user_id"]]] += row["points"]
+            row = next(pending, None)
+        labels.append(f"{MESES_CORTOS[month]} {year}")
+        frames.append([round(value, 2) for value in running])
+        year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+
+    leaders = [p for p in entries if p["rank"] == 1]
+    runner_up = [p for p in entries if p["rank"] == len(leaders) + 1]
+    lead_margin = round(leaders[0]["points"] - runner_up[0]["points"], 2) if runner_up else None
+
+    return {
+        "entries": entries,
+        "leaders": leaders,
+        "runner_up": runner_up,
+        "lead_margin": lead_margin,
+        "top_points": entries[0]["points"],
+        "last_asado": {"nombre": rows[-1]["nombre"], "date": date.fromisoformat(rows[-1]["date"])},
+        "race": {"labels": labels, "frames": frames},
+    }
+
+
 @app.route("/resumen")
 @login_required
 def resumen_page():
@@ -2562,6 +2779,25 @@ def resumen_page():
         params,
     ).fetchall()
 
+    # The tiles' own filter (#1): ?persona=<member id>. Looked up in this
+    # group's users table rather than trusted - anything that isn't a
+    # whole number naming a real member means "the whole group", silently,
+    # the same way a bad ?sort= falls back to the default. Only members
+    # with at least one confirmed participation are offered: picking
+    # someone who has never been to an asado would show a row of dashes.
+    kpi_people = db.execute(
+        f"""
+        SELECT DISTINCT users.id, users.name
+        FROM users
+        JOIN participations ON participations.user_id = users.id
+        JOIN asados ON participations.asado_id = asados.id
+        WHERE {ONLY_CONFIRMED}
+        ORDER BY users.name
+        """
+    ).fetchall()
+    persona_arg = request.args.get("persona", "").strip()
+    kpi_person = next((p for p in kpi_people if persona_arg.isdigit() and p["id"] == int(persona_arg)), None)
+
     # Same "only years that actually have an asado" approach as index(),
     # rather than hardcoding a range of years - CONFIRMED asados only, so
     # a planned asado next year doesn't add a year with nothing in it.
@@ -2580,11 +2816,17 @@ def resumen_page():
         selected_semester=semester_filter,
         sort_key=sort_key,
         direction=direction,
-        # See build_resumen_chart_data()'s own docstring for why this
-        # is computed from the FULL history, not the year/semester
-        # filters above (rows/available_years/etc. all respect them;
-        # this deliberately doesn't).
-        chart_data=build_resumen_chart_data(db),
+        # The headline tiles (#1) have their OWN filter, a person, and
+        # ignore Año/Semestre - see build_resumen_kpis().
+        kpis=build_resumen_kpis(db, kpi_person["id"] if kpi_person else None),
+        kpi_person=kpi_person,
+        kpi_people=kpi_people,
+        # The ranking and its replay follow the SAME Año/Semestre filters
+        # as the table (same where_clause/params), so the two can never
+        # disagree about the period. It replaced the Plotly "Puntos
+        # Acumulados" line chart: the replay tells the same story (who
+        # passed whom, and when) as bars that reorder - see build_ranking().
+        ranking=build_ranking(db, where_clause, params),
     )
 
 
@@ -2607,8 +2849,8 @@ def build_user_monthly_chart_data(db, user_id):
     "simple bar chart with sum of asados by month", which is a COUNT
     of asados attended, not a sum of points scored: the points total
     already has its own stat-tile above this chart, and the group-wide
-    points-over-time story already belongs to Resumen's own chart (see
-    build_resumen_chart_data()). One flat bar color — this user's own
+    points-over-time story already belongs to Resumen's ranking replay
+    (see build_ranking()). One flat bar color — this user's own
     get_user_color() — not a magnitude-based color ramp: the dataviz
     skill's "one series -> one color" rule, since re-encoding the same
     count as both bar height AND a color gradient would be a redundant,

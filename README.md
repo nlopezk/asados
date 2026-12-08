@@ -223,8 +223,15 @@ As_app/
   the next save by any member (the "Confirmar asado" button) confirms it
   and its points count. Overdue plans are listed at the top of the home
   page. See `GLOSSARY.md` and `docs/adr/0001-planned-asados-score-on-confirmation.md`.
-- **Resumen** (`/resumen`) — the standings table, one row per member, with
-  filters (year, semester) and sortable columns.
+- **Resumen** (`/resumen`) — the ranking for the chosen year/semester:
+  the leader, everyone's place (ties share it: 1, 2, 2, 4) with podium
+  medals, the gap to whoever is ahead and how they moved since the last
+  asado, plus "Ver la temporada", a month-by-month replay of who passed
+  whom. Then seven headline tiles (asados, total and average points,
+  favourite cocción and weekday, days since the last asado, longest
+  streak of consecutive days) for the whole group or one person (their
+  own "Persona" filter), and the full standings table, one row per
+  member with sortable columns, folded under "Tabla completa".
 - **Base de Asados** (`/base-asados`) — flat spreadsheet view (one row per
   participation) with a full CSV export, plus a token-gated version of
   that same export (`/export/base-asados.csv?token=...`) meant for

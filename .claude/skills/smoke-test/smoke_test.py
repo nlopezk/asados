@@ -660,7 +660,7 @@ def run_planned(app_module, tmp, ids):
             "summary": [tuple(r) for r in app_module.build_group_summary(gdb)["participants"]],
             "summary_counts": (app_module.build_group_summary(gdb)["total_asados"],
                                app_module.build_group_summary(gdb)["earliest_date"]),
-            "chart": app_module.build_resumen_chart_data(gdb),
+            "ranking": app_module.build_ranking(gdb, " WHERE " + app_module.ONLY_CONFIRMED, []),
             "monthly": app_module.build_user_monthly_chart_data(gdb, ids["admin_a"]),
             "profile_tiles": re.findall(r'stat-tile-value">\s*([^<]+?)\s*<', profile),
             "resumen": c.get("/resumen").get_data(as_text=True),
@@ -1398,6 +1398,33 @@ def run_browser(app_module, tmp):
                         check(f"{width}px (the breakpoint): hamburger menu takes over", toggle,
                               f"the {bp}px media query isn't applying")
 
+            # --- Resumen's "Ver la temporada" replay (#25) ---
+            # Only a browser runs it. grupo-a's asados span Nov 2025 to Jun
+            # 2026, so there are months to replay. Play, pause, then "Hoy":
+            # the list must come back exactly as the server drew it, and
+            # nothing may throw.
+            js_errors = []
+            page.on("pageerror", lambda err: js_errors.append(str(err)))
+            page.set_viewport_size({"width": 390, "height": 900})
+            page.goto(base + "/resumen", wait_until="networkidle")
+            names_now = lambda: page.eval_on_selector_all(".ranking-name", "els => els.map(e => e.textContent.trim())")
+            served = names_now()
+            check("replay: its controls appear once the script runs", page.is_visible("#ranking-player"))
+            page.click("#ranking-play")
+            page.wait_for_timeout(400)
+            check("replay: playing starts from the first month",
+                  page.eval_on_selector("#ranking-scrub", "el => Number(el.value)") < 2
+                  and page.eval_on_selector("#ranking-list", "el => el.classList.contains('is-replaying')"))
+            page.click("#ranking-play")  # pause
+            check("replay: the button says 'Ver la temporada' again after pausing",
+                  "Ver la temporada" in page.inner_text("#ranking-play"))
+            page.click("#ranking-today")
+            page.wait_for_timeout(700)
+            check("replay: 'Hoy' puts back exactly the server's order and gaps",
+                  names_now() == served
+                  and not page.eval_on_selector("#ranking-list", "el => el.classList.contains('is-replaying')"))
+            check("replay: no JavaScript errors", not js_errors, "; ".join(js_errors))
+
             # --- Stored XSS through a display name (fixed in 2.1.0) ---
             # Every member can set their own display name, so it's the
             # one piece of user text that reaches EVERY page. The asado
@@ -1494,6 +1521,253 @@ def run_browser(app_module, tmp):
 
 
 # ---------------------------------------------------------------------
+def run_kpis(app_module, tmp, ids):
+    """Resumen's headline tiles (issue #1). A group of its own with a
+    handful of asados whose answers are worked out by hand, so every tile
+    is checked against a number decided here, not against the same SQL
+    that produced it. The tiles' one filter is a person (?persona=); they
+    ignore the table's Año/Semestre filters."""
+    import datetime as dt
+    import config
+    import manage_groups
+    import asado_record as ar
+    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from werkzeug.security import generate_password_hash
+
+    section("15. Resumen headline tiles (issue #1)")
+    D = dt.date.fromisoformat
+
+    # --- the pure helpers ---
+    check("_leaders([]) -> ([], 0)", app_module._leaders([]) == ([], 0))
+    check("_leaders() keeps EVERY label tied for first",
+          app_module._leaders([("a", 2), ("b", 2), ("c", 1)]) == (["a", "b"], 2))
+    ls = app_module.longest_streak
+    check("longest_streak([]) -> nothing", ls([]) == (0, None, None, 0))
+    check("longest_streak(): two asados on one day are ONE day",
+          ls(["2026-01-01", "2026-01-01"]) == (1, D("2026-01-01"), D("2026-01-01"), 1))
+    check("longest_streak(): 3 consecutive days, order doesn't matter",
+          ls(["2026-01-03", "2026-01-01", "2026-01-02", "2026-01-09"])[:3] == (3, D("2026-01-01"), D("2026-01-03")))
+    check("longest_streak(): across a month end counts as consecutive",
+          ls(["2026-01-31", "2026-02-01"])[0] == 2)
+    check("longest_streak(): equal runs -> the MOST RECENT, and how many tie",
+          ls(["2026-01-01", "2026-01-02", "2026-03-01", "2026-03-02"]) == (2, D("2026-03-01"), D("2026-03-02"), 2))
+
+    # --- a group with known answers ---
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.create("grupo-kpi", "Grupo KPI", "kpi_ana", "pw-k", "Ana")
+    accounts_db = connect_existing("accounts.db")
+    db = connect_existing(group_db_path("grupo-kpi"))
+    db.row_factory = sqlite3.Row
+    group = find_group_by_slug(accounts_db, "grupo-kpi")
+    _, beto = create_member_account(accounts_db, db, group["id"], "kpi_beto",
+                                    generate_password_hash("pw-b"), "Beto", "normal")
+    ana = db.execute("SELECT id FROM users WHERE username = 'kpi_ana'").fetchone()["id"]
+    actor = ar.Actor(user_id=ana, name="Ana")
+    lena, _, gas = list(config.COCCION_WEIGHTS)       # "Leña y/o Carbón", "Ahumado", "Gas"
+    beef = list(config.TIPO_CARNE_WEIGHTS)[0]
+    asador, comensal = list(config.ROL_WEIGHTS)[0], list(config.ROL_WEIGHTS)[-1]
+    sup, loc = list(config.SUPERFICIE_WEIGHTS)[0], list(config.LOCAL_WEIGHTS)[0]
+
+    def make(day, coccion, participants):
+        return ar.create(db, ar.AsadoInput(date=day, nombre=f"KPI {day}", tipos_carne=[beef], coccion=coccion,
+                                           superficie=sup, local=loc, participants=participants), actor)
+
+    # Sat 7, Sun 8, Mon 9 March 2026 (a 3-day group streak), Wed 12 Aug
+    # 2026, Sun 4 May 2025.
+    make("2026-03-07", lena, [(ana, asador), (beto, comensal)])
+    make("2026-03-08", lena, [(ana, asador)])
+    make("2026-03-09", gas, [(beto, asador)])
+    make("2026-08-12", gas, [(ana, asador)])
+    make("2025-05-04", gas, [(beto, asador)])
+    # PLANNED asados that would change every answer if they counted (#17).
+    future = (ar.today() + dt.timedelta(days=40)).isoformat()
+    make(future, gas, [(beto, asador)])
+    make((ar.today() + dt.timedelta(days=41)).isoformat(), gas, [(beto, asador)])
+    today = ar.today()
+
+    def own_points(member):
+        return [r[0] for r in db.execute(
+            "SELECT points FROM participations JOIN asados ON asados.id = asado_id "
+            "WHERE status = 'confirmado' AND user_id = ?", (member,))]
+
+    every = app_module.build_resumen_kpis(db)
+    all_points = [r[0] for r in db.execute(
+        "SELECT points FROM participations JOIN asados ON asados.id = asado_id WHERE status = 'confirmado'")]
+    check("group: 5 asados (the planned ones left out)", every["total_asados"] == 5, every["total_asados"])
+    check("group: Puntaje total = sum of every confirmed participation",
+          abs(every["total_points"] - sum(all_points)) < 1e-9)
+    check("group: Puntaje promedio = their mean", abs(every["avg_points"] - sum(all_points) / len(all_points)) < 1e-9)
+    check("group: Cocción preferida = Gas, 3", every["coccion"] == ([gas], 3), every["coccion"])
+    check("group: Día preferido = Domingo, 2", every["dia"] == (["Domingo"], 2), every["dia"])
+    check("group: último asado 2026-08-12, days counted from Chile's today",
+          every["last_date"] == D("2026-08-12") and every["days_since_last"] == (today - D("2026-08-12")).days)
+    check("group: Mayor racha = 3 days, 7 to 9 March 2026",
+          every["streak"] == {"days": 3, "first": D("2026-03-07"), "last": D("2026-03-09"), "ties": 1}, every["streak"])
+
+    a = app_module.build_resumen_kpis(db, ana)
+    check("Ana: 3 asados (only the ones she was at)", a["total_asados"] == 3, a["total_asados"])
+    check("Ana: Puntaje total = HER points only, not everyone's at her asados",
+          abs(a["total_points"] - sum(own_points(ana))) < 1e-9 and a["total_points"] < sum(all_points))
+    check("Ana: Cocción = Leña, 2", a["coccion"] == ([lena], 2), a["coccion"])
+    check("Ana: a three-way Día tie, listed Monday to Sunday",
+          a["dia"] == (["Miércoles", "Sábado", "Domingo"], 1), a["dia"])
+    check("Ana: Mayor racha = 2 days (7-8 March)", (a["streak"]["days"], a["streak"]["last"]) == (2, D("2026-03-08")))
+    b = app_module.build_resumen_kpis(db, beto)
+    check("Beto: último asado is HIS (2026-03-09), not the group's", b["last_date"] == D("2026-03-09"), b["last_date"])
+    check("Beto: no two days in a row -> racha 1, three single days tie",
+          (b["streak"]["days"], b["streak"]["ties"]) == (1, 3), b["streak"])
+    db.close()
+    accounts_db.close()
+
+    # --- the page ---
+    c = app_module.app.test_client()
+    login(c, "kpi_ana", "pw-k")
+    flat = lambda url: re.sub(r"\s+", " ", c.get(url).get_data(as_text=True))
+    # Just the row of tiles: the Persona form ABOVE it legitimately
+    # carries ?year= in a hidden input, so the whole section differs.
+    tiles = lambda html: html[html.find('class="stat-tile-row"'):html.find("</section>", html.find('class="stat-tile-row"'))]
+    page = flat("/resumen")
+    check("/resumen shows the seven tiles", all(t in page for t in (
+        ">Asados<", ">Puntaje total<", ">Puntaje promedio<", ">Cocción preferida<", ">Día preferido<",
+        ">Días desde el último asado<", ">Mayor racha<")))
+    check("...for the whole group by default", "Indicadores del grupo" in page)
+    check("...the streak with its dates", "3 días" in page and "07-03 al 09-03-2026" in page)
+    check("...a Persona select listing both members", f'<option value="{beto}"' in page and f'<option value="{ana}"' in page)
+    beto_page = flat(f"/resumen?persona={beto}")
+    check("?persona=<Beto>: the tiles switch to Beto", "Indicadores de Beto" in beto_page
+          and f'<option value="{beto}" selected' in beto_page)
+    check("?persona=<Beto>: the table's filter form and header links keep persona",
+          f'name="persona" value="{beto}"' in beto_page and f"persona={beto}" in beto_page)
+    for bad in ("abc", "99999", "-1", "<b>"):
+        check(f"?persona={bad!r} -> the whole group, no error", "Indicadores del grupo" in flat(f"/resumen?persona={bad}"))
+    check("the tiles IGNORE ?year= (same tiles with and without it)",
+          tiles(flat("/resumen?year=2025")) == tiles(page))
+    check("...but the table still follows ?year=", flat("/resumen?year=2025") != page)
+
+
+def run_ranking(app_module, tmp, ids):
+    """Resumen's ranking (issues #25 and #14): the leader, the positions
+    with shared places on a tie (1, 2, 2, 4), the gap to whoever is ahead,
+    movement since the last asado, and the month-by-month replay data. A
+    group of its own whose answers are worked out by hand below, so the
+    checks compare against numbers decided here."""
+    import datetime as dt
+    import config
+    import manage_groups
+    import asado_record as ar
+    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from werkzeug.security import generate_password_hash
+
+    section("16. Resumen ranking (issues #25, #14)")
+
+    # --- the pure helper ---
+    cr = app_module.competition_ranks
+    check("competition_ranks(): a tie shares the place and skips the next",
+          cr([50, 40, 40, 30]) == [1, 2, 2, 4], cr([50, 40, 40, 30]))
+    check("competition_ranks(): float noise doesn't split a tie",
+          cr([33.000000000000004, 33.0]) == [1, 1])
+    check("competition_ranks([]) -> []", cr([]) == [])
+
+    # --- a group with known answers ---
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.create("grupo-rank", "Grupo Ranking", "rk_ana", "pw-r", "Ana")
+    accounts_db = connect_existing("accounts.db")
+    db = connect_existing(group_db_path("grupo-rank"))
+    db.row_factory = sqlite3.Row
+    group = find_group_by_slug(accounts_db, "grupo-rank")
+    member = {"Ana": db.execute("SELECT id FROM users WHERE username = 'rk_ana'").fetchone()["id"]}
+    for name in ("Beto", "Caro", "Diego"):
+        _, member[name] = create_member_account(accounts_db, db, group["id"], f"rk_{name.lower()}",
+                                                generate_password_hash("pw"), name, "normal")
+    ana, beto, caro, diego = (member[n] for n in ("Ana", "Beto", "Caro", "Diego"))
+    actor = ar.Actor(user_id=ana, name="Ana")
+    beef = list(config.TIPO_CARNE_WEIGHTS)[0]
+    asador, comensal = list(config.ROL_WEIGHTS)[0], list(config.ROL_WEIGHTS)[-1]
+    coc, sup, loc = list(config.COCCION_WEIGHTS)[0], list(config.SUPERFICIE_WEIGHTS)[0], list(config.LOCAL_WEIGHTS)[0]
+
+    def make(day, participants, nombre=None):
+        return ar.create(db, ar.AsadoInput(date=day, nombre=nombre or f"Rank {day}", tipos_carne=[beef], coccion=coc,
+                                           superficie=sup, local=loc, participants=participants), actor)
+
+    # Every asado has the same categories, so an Asador always earns the
+    # same p and a Comensal the same q (< p). By hand:
+    #   now:    Ana 2p, Beto 2p, Diego p+q, Caro p  -> 1, 1, 3, 4
+    #   before the last asado (2 May): Ana 2p, Beto p, Caro p, Diego p -> 1, 2, 2, 2
+    make("2026-01-10", [(ana, asador), (beto, asador)])
+    make("2026-03-05", [(caro, asador), (diego, asador)])
+    make("2026-03-20", [(ana, asador)])
+    make("2026-05-02", [(beto, asador), (diego, comensal)], nombre="El último")
+    # A planned asado would change everything if it counted (#17).
+    make((ar.today() + dt.timedelta(days=30)).isoformat(), [(caro, asador)] * 1)
+    points = lambda who, rol: db.execute(
+        "SELECT points FROM participations WHERE user_id = ? AND rol = ? LIMIT 1", (who, rol)).fetchone()[0]
+    p, q = points(ana, asador), points(diego, comensal)
+    check("(setup) a Comensal earns less than an Asador", q < p, (p, q))
+
+    where = " WHERE " + app_module.ONLY_CONFIRMED
+    r = app_module.build_ranking(db, where, [])
+    names = [e["name"] for e in r["entries"]]
+    check("order: points, then name on a tie (Ana, Beto, Diego, Caro)", names == ["Ana", "Beto", "Diego", "Caro"], names)
+    check("places are shared on a tie: 1, 1, 3, 4", [e["rank"] for e in r["entries"]] == [1, 1, 3, 4])
+    check("two leaders (a tie for 1st), Diego right behind",
+          [e["name"] for e in r["leaders"]] == ["Ana", "Beto"] and [e["name"] for e in r["runner_up"]] == ["Diego"])
+    check("lead margin = 2p - (p+q)", r["lead_margin"] == round(2 * p - (p + q), 2), r["lead_margin"])
+    by = {e["name"]: e for e in r["entries"]}
+    check("points are the sum of each person's confirmed participations (planned left out)",
+          by["Caro"]["points"] == round(p, 2) and by["Ana"]["points"] == round(2 * p, 2))
+    check("Diego is 'a p-q pts de Beto' (the nearest person with more points)",
+          (by["Diego"]["ahead"], by["Diego"]["gap"]) == ("Beto", round(p - q, 2)), (by["Diego"]["ahead"], by["Diego"]["gap"]))
+    check("Caro is 'a q pts de Diego'", (by["Caro"]["ahead"], by["Caro"]["gap"]) == ("Diego", round(q, 2)))
+    check("asados and 'de asador' counts", (by["Beto"]["asados"], by["Beto"]["asador"], by["Diego"]["asador"]) == (2, 2, 1))
+    check("movement since the last asado: Ana 0, Beto +1, Diego -1, Caro -2",
+          [by[n]["move"] for n in ("Ana", "Beto", "Diego", "Caro")] == [0, 1, -1, -2],
+          [by[n]["move"] for n in ("Ana", "Beto", "Diego", "Caro")])
+    check("the last asado is named", r["last_asado"]["nombre"] == "El último")
+    race = r["race"]
+    check("replay: one frame per month, January to May, empty months included",
+          race["labels"] == ["ene 2026", "feb 2026", "mar 2026", "abr 2026", "may 2026"], race["labels"])
+    check("replay: January = Ana p, Beto p, the others 0 (in final order)",
+          race["frames"][0] == [round(p, 2), round(p, 2), 0, 0], race["frames"][0])
+    check("replay: the last frame IS the final standings",
+          race["frames"][-1] == [e["points"] for e in r["entries"]])
+
+    one = app_module.build_ranking(db, where + " AND asados.date = '2026-01-10'", [])
+    check("a single asado: no movement shown (nobody is 'nuevo' when everyone would be)",
+          all(e["move"] is None for e in one["entries"]))
+    check("a single asado: no runner-up, no margin", one["runner_up"] == [] and one["lead_margin"] is None)
+    two = app_module.build_ranking(db, where + " AND asados.date >= '2026-03-01'", [])
+    check("someone whose first asado in the period is the last one is 'nuevo'",
+          {e["name"]: e["move"] for e in two["entries"]}["Beto"] == "nuevo")
+    check("no rows -> None", app_module.build_ranking(db, where + " AND 0", []) is None)
+    db.close()
+    accounts_db.close()
+
+    # --- the page ---
+    c = app_module.app.test_client()
+    login(c, "rk_ana", "pw-r")
+    flat = lambda url: re.sub(r"\s+", " ", c.get(url).get_data(as_text=True))
+    page = flat("/resumen")
+    check("/resumen leads with the leader section (Líderes, both names)",
+          'class="ranking-leader"' in page and "Líderes" in page and "empate" in page
+          and page.find('class="ranking-leader"') < page.find('class="ranking"'))
+    check("podium medals carry their place in words", 'aria-label="1er lugar"' in page and 'aria-label="3er lugar"' in page)
+    check("...and 4th place gets no medal", page.count("medal medal-none") == 1, page.count("medal medal-none"))
+    check("movement reads as words, not colour: 'sube 1', 'baja 2'", "sube 1" in page and "baja 2" in page)
+    check("the replay controls are there, hidden until the script shows them",
+          'id="ranking-player" hidden' in page and "Ver la temporada" in page)
+    check("the old Plotly line chart is gone", "plotly" not in page.lower())
+    check("the full table is folded by default...", '<details class="ranking-table" id="tabla">' in page)
+    sorted_page = flat("/resumen?sort=participaciones&dir=desc")
+    check("...and open right after sorting it", '<details class="ranking-table" id="tabla" open>' in sorted_page)
+    check("sort links land on the table (#tabla)", "#tabla" in page)
+    check("?semester=2 (nothing then): ranking and table both empty",
+          "Ninguna participación coincide" in flat("/resumen?semester=2")
+          and 'class="ranking-leader"' not in flat("/resumen?semester=2")
+          and 'id="tabla"' not in flat("/resumen?semester=2"))
+    jan = flat("/resumen?year=2026&semester=1")
+    check("the leader section names the period", "2026, 1° (ene–jun)" in jan)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Smoke-test the asados app against throwaway data.")
     parser.add_argument("--real-copy", action="store_true", help="also browse every page against a COPY of the real data")
@@ -1521,6 +1795,8 @@ def main():
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
+        run_kpis(app_module, tmp, ids)
+        run_ranking(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:
