@@ -37,8 +37,10 @@ and what was decided along the way. Things to keep straight:
   BRAND.md's contrast table decides which text may sit on which
   background. Burdeo is the brand color and marks what's active; Cuero
   Crudo only ever sits on Burdeo or Nogal.
-- **BRAND.md sets the minimum bar** for contrast, readability and UX on
-  every screen (section 3, "UI patterns"), not only a palette.
+- **BRAND.md sets RULES, not page designs** (Dec 2026, ADR 0002):
+  spirit, colour roles, contrast, type and logo are binding; section 3
+  is examples of how they've been applied, not a layout to copy. Nogal
+  may be an app surface only for something EARNED, one per screen.
 
 ## Commands
 

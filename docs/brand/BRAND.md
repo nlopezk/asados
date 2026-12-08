@@ -13,10 +13,25 @@ old poster lettering. Burgundy is the brand color.
 Color and logo names stay in Spanish on purpose: they are the names the
 group uses (Burdeo Montura, Pergamino, Nogal...).
 
-> **Status:** `static/style.css` still uses the 2.1.0 palette (dark
-> walnut, burgundy, EB Garamond + Inter). Moving the app to this brand
-> is its own issue. Don't restyle pages piecemeal inside unrelated pull
-> requests; when the migration happens, it follows this file.
+> **Status:** live in the app since 3.0.0 (issue #23).
+
+## What this guide is, and what it isn't
+
+This guide sets the brand: its personality and tone, the context it
+comes from, and the **rules** every screen and printed piece follows
+(colour roles, contrast, type, logo). It does **not** design screens.
+How a page is laid out, which component shows the leader or how a list
+looks is a design decision for that page, made by whoever builds it,
+inside these rules.
+
+- **Rules are binding.** Sections 1, 2, 4 and 5, and the design spirit
+  below. A screen that breaks one needs the committee to change the
+  rule first.
+- **Examples are not.** Section 3 shows ways the rules have been
+  applied. A new screen may look nothing like them and still be on
+  brand, as long as it follows the rules and the spirit.
+- **When in doubt, ask the spirit:** solid, calm, inherited, readable
+  at the grill, colour that means something.
 
 ## Design spirit: "old money Texas", read as a family ranch, not a costume
 
@@ -53,7 +68,7 @@ the brand color only on what's active, and color with a meaning
 |---|---|---|---|---|---|---|
 | `--brasa-burdeo` | Burdeo Montura | `#6B1D1A` | 107 29 26 | Primary | 25 % | Logo, app header, titles, numbers, links, primary button, active state |
 | `--brasa-pergamino` | Pergamino | `#F3EBDC` | 243 235 220 | Base | 55 % | Page background; text on burgundy, walnut or green |
-| `--brasa-nogal` | Nogal | `#2B2019` | 43 32 25 | Secondary | 10 % | Body text; dark surfaces in print and merch |
+| `--brasa-nogal` | Nogal | `#2B2019` | 43 32 25 | Secondary | 10 % | Body text; dark surfaces in print and merch; in the app, a dark surface for earned highlights (see section 2) |
 | `--brasa-cuero` | Cuero Crudo | `#D6BE98` | 214 190 152 | Accent | 5 % | Highlights **only on burgundy or walnut**: logo in the header, "Líder"/"Récord" badges, active tab, 1st-place medal |
 | `--brasa-verde` | Verde Potrero | `#2F4A36` | 47 74 54 | Accent | 3 % | "Añadir asado" and success, nothing else |
 | `--brasa-ceniza` | Gris Ceniza | `#D9D3CA` | 217 211 202 | Neutral | 2 % | Dividers, card borders, secondary text on dark, 2nd-place medal |
@@ -144,14 +159,32 @@ Rules that come out of it:
 - **Errors:** no new red (it would fight the brand burgundy). Show errors
   in Burdeo with an icon and a clear message.
 
+Rules for surfaces:
+
+- **Light surfaces are the base**: Pergamino for the page, Papel for
+  cards, Banda for highlighted sections.
+- **Burdeo is the only coloured fill for UI chrome**: the header, the
+  primary button, what's active.
+- **Nogal may be a surface in the app only for something the group
+  earns** (the leader, a record, a streak) and only in small doses: one
+  dark element on a screen, never a whole page or a navigation bar. On
+  it, text is Pergamino, highlights Cuero, secondary text Gris Ceniza.
+  This keeps "earned colour" meaning something: if every card is dark,
+  none is special.
+- **No gloss, glass, gradients or drop shadows.** Borders and plain
+  fills frame things.
+
 ---
 
-## 3. UI patterns
+## 3. Examples: how the rules have been applied
 
-The reference is how Strava uses one brand color for what's active and
-colored medals for records.
+**Not prescriptions.** These are the ways the rules above have been
+applied so far, kept as a reference. A screen can solve the same need
+differently; what it can't do is break sections 1, 2, 4 or 5. The
+reference app is Strava: one brand colour for what's active, coloured
+medals for what's earned.
 
-- **Header:** Burdeo, with the isotipo in Cuero Crudo and the group name
+- **Header (a rule, in fact):** Burdeo, with the isotipo in Cuero Crudo and the group name
   or page title in Pergamino. The current section in the header is
   marked in Cuero Crudo.
 - **Active state:** the selected filter, chip, option, bottom-menu item
@@ -161,14 +194,16 @@ colored medals for records.
   Banda with a Nogal line icon. When selected, the circle turns Burdeo
   claro with a Burdeo icon, a Burdeo ring and a small check badge.
 - **Podium:** medals in Cuero Crudo (1st), Gris Ceniza (2nd) and Cobre
-  (3rd), each with a line icon. The leader gets a Banda section with the
-  big number in Besley Black.
+  (3rd), each with a line icon. The medal colours are a rule; the shape
+  isn't. The leader is shown with the big number in Besley Black, for
+  example on a Banda section or, as an earned highlight, on a Nogal card.
 - **Add and success:** Verde Potrero for "Añadir asado". The success
   message is Verde text on Verde claro with a check icon.
 - **Bottom menu** (proposal, to discuss before building since it changes
   navigation): Inicio, Ranking, Registrar, Grupo, Tú. Line icons; the
   active item is Burdeo.
-- **Icons:** keep the Lucide line icons already in `templates/_icons.html`.
+- **Icons (a rule):** Lucide line icons, from `templates/_icons.html`.
+  No emoji as interface icons.
 
 ---
 
@@ -242,13 +277,16 @@ are the only logo colors. The logotype is drawn on Besley Black.
 
 ## 6. Checklist for any UI change
 
-Before opening a pull request that touches how something looks:
+Before opening a pull request that touches how something looks (these
+check the rules; matching an example in section 3 is not required):
 
 - [ ] Colors come from variables, not hex codes in the markup or CSS rules.
 - [ ] Text/background pairs are in the "AA" or "AAA" cells above
       (or "large only", if the text really is large).
 - [ ] Burdeo marks what's active; Verde only for add/success; Cuero only
-      on Burdeo or Nogal.
+      on Burdeo or Nogal; a Nogal surface only for something earned, one
+      per screen.
+- [ ] No gloss, glass, gradients or drop shadows.
 - [ ] Font sizes use the scale tokens.
 - [ ] The logo, if present, is a file from `docs/brand/logo/` with its
       clear space and at least its minimum size.
