@@ -147,7 +147,13 @@
                    the section links. (Actividad moved in front of the name
                    for the same reason: it's a section.) #}
                 <span class="nav-account">
-                    <span class="nav-username" title="{{ g.name }}">{{ icon("user") }}{{ g.name }}</span>
+                    {# Your name is the link to YOUR profile (issue #34): it's where
+                       people already look for "mine". The name was reused instead
+                       of adding a "Perfil" link, because every new link moves the
+                       1260px breakpoint (see CLAUDE.md). Same width as the span it
+                       replaced, so nothing moved. #}
+                    <a href="{{ url_for('own_profile') }}" title="{{ g.name }} · Ver mi perfil"
+                       class="nav-username {% if request.endpoint == 'own_profile' %}nav-current{% endif %}">{{ icon("user") }}{{ g.name }}</a>
                     <a href="{{ url_for('logout') }}" class="nav-link nav-link-quiet">{{ icon("log-out") }}Salir</a>
                 </span>
             </div>

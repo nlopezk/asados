@@ -175,7 +175,7 @@ As_app/
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
 │   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
-│   ├── user_profile.html       (one person's stats, chart and history)
+│   ├── profile.html            (a person's profile: points, level, badges, history - #34)
 │   ├── resumen.html            (standings table, sortable + filterable)
 │   ├── base_asados.html        (flat spreadsheet view + CSV export)
 │   ├── ubicaciones.html        (reusable saved-locations pool)

@@ -67,7 +67,8 @@ the brand color only on what's active, and color with a meaning
 | `--brasa-burdeo-claro` | Burdeo claro | `#F1E1DC` | Background of a selected chip/option | Burdeo on it 9.1:1 |
 | `--brasa-ceniza-oscura` | Ceniza oscura | `#6B635C` | Secondary text, input and chip borders | 5.0:1 on Pergamino, 5.5:1 on Papel |
 | `--brasa-verde-claro` | Verde claro | `#E3EAE2` | Success message background | Verde on it 8.0:1 |
-| `--brasa-cobre` | Cobre | `#A9653A` | 3rd-place medal only | Icon in Pergamino 3.9:1 |
+| `--brasa-cobre` | Cobre | `#A9653A` | 3rd-place medal, and what's earned on the profile: progress bars, milestones (graphics only) | Icon in Pergamino 3.9:1; 3.8:1 on Pergamino |
+| `--brasa-cobre-oscuro` | Cobre oscuro | `#8A4F2C` | Cobre that carries small text: the profile's position pill, the "LO QUE VIENE" label | Pergamino on it 5.5:1; on Banda 5.2:1 |
 | `--brasa-texto` | Texto secundario | `#4E443D` | Long secondary text | 8.0:1 on Pergamino |
 
 ### Ready-to-paste CSS
@@ -168,6 +169,11 @@ colored medals for records.
 - **Bottom menu** (proposal, to discuss before building since it changes
   navigation): Inicio, Ranking, Registrar, Grupo, Tú. Line icons; the
   active item is Burdeo.
+- **Profile (#34):** badges are medals by level: "oro" is Burdeo with a
+  Cuero ring (no real gold), "plata" Nogal with a Ceniza ring, "cobre"
+  Cobre with a Pergamino ring; one still to earn is Banda with a dashed
+  Ceniza oscura edge. Cobre is the color of what you've earned or are
+  earning; small text never sits in plain Cobre (use Cobre oscuro).
 - **Icons:** keep the Lucide line icons already in `templates/_icons.html`.
 
 ---

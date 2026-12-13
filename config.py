@@ -226,6 +226,43 @@ ICONOS_TIPO_CARNE = {
 }
 
 
+# ---------------------------------------------------------------------
+# PROFILE LEVELS ("El camino del fuego", issue #34)
+# ---------------------------------------------------------------------
+# The level each person's profile shows, from their TOTAL POINTS (the
+# sum of participations.points over their confirmed asados).
+#
+# It sits in the "NON-SCORING" zone on purpose: levels READ the points
+# already stored, they never change them. Moving a threshold here
+# changes which level is SHOWN; no stored point moves.
+#
+# MIND THE SCALE: with the FORMULA above, one asado gives AT MOST 1
+# point per person (Asador 1, Co-parrillero 0.8, Comensal 0.7, all
+# multiplied by weights between 0 and 1), and ~0.45 on average in
+# practice. That's why these numbers look small: 10 points are about
+# 22 asados, and 100 points are over 200. Augusto chose them (Dec
+# 2026) so that the last level is truly legendary.
+#
+# Each tuple is (number, name shown in Spanish, from how many points).
+# They must be in increasing order and the first MUST start at 0, so
+# everybody has a level even before scoring anything
+# (profiles.level_for() relies on it, and the smoke test checks it).
+LEVELS = [
+    (1, "Aprendiz", 0),
+    (2, "Ayudante de fuego", 10),
+    (3, "Parrillero", 25),
+    (4, "Maestro asador", 50),
+    (5, "Leyenda de la brasa", 100),
+]
+
+# The Rol that counts as "a cargo del fuego" (in charge of the fire) on
+# the profile: the right-hand column of the points band and the badges
+# "Primer fuego" and "Mano firme". Only the Asador: the Co-parrillero
+# helps, but isn't the one running the grill. Must exist in
+# ROL_WEIGHTS above.
+FIRE_ROLE = "Asador"
+
+
 def get_tipo_carne_weights(tipo_carne_list):
     """
     Looks up the weight for EVERY selected "Tipo de Carne" (an asado can

@@ -261,7 +261,7 @@ def run_functional(app_module, tmp, ids):
     section("1. every route is protected")
     anon = flask_app.test_client()
     token = csrf(anon)
-    samples = {"asado_id": 1, "user_id": 1, "location_id": 1, "foto_id": 1}
+    samples = {"asado_id": 1, "user_id": 1, "location_id": 1, "foto_id": 1, "member_id": 1}
     for rule in sorted(rules, key=lambda r: r.rule):
         if rule.endpoint in PUBLIC_ENDPOINTS:
             continue
@@ -384,7 +384,10 @@ def run_functional(app_module, tmp, ids):
 
     # ---- 7. Every page renders ----
     section("7. every page renders for a logged-in user")
-    samples = {"asado_id": asado_id, "user_id": ids["admin_a"]}
+    samples = {"asado_id": asado_id, "user_id": ids["admin_a"], "member_id": ids["normal_a"]}
+    # Routes that only REDIRECT somewhere else (issue #34: the old profile
+    # address now forwards to /perfil). Checked for the redirect instead.
+    redirect_only = {"user_profile"}
     for rule in sorted(rules, key=lambda r: r.rule):
         if "GET" not in rule.methods or rule.endpoint in PUBLIC_ENDPOINTS:
             continue
@@ -393,6 +396,10 @@ def run_functional(app_module, tmp, ids):
             note(f"{rule.rule}", f"no sample for {sorted(rule.arguments)} - add one to this script")
             continue
         resp = admin.get(url)
+        if rule.endpoint in redirect_only:
+            check(f"GET {url} -> redirects to the profile", resp.status_code == 302
+                  and "/perfil" in resp.headers.get("Location", ""), f"got {resp.status_code}")
+            continue
         check(f"GET {url} -> 200", resp.status_code == 200, f"got {resp.status_code}")
     csv_text = admin.get("/base-asados/csv").get_data(as_text=True)
     check("Base de Asados CSV contains the asado", "Smoke Test Asado" in csv_text)
@@ -654,7 +661,7 @@ def run_planned(app_module, tmp, ids):
 
     def snapshot():
         """Everything that adds up points or counts asados."""
-        profile = c.get(f"/usuario/{ids['admin_a']}").get_data(as_text=True)
+        profile = c.get("/perfil").get_data(as_text=True)  # admin_a's own profile (issue #34)
         gdb.commit()  # end any read snapshot so we see the app's writes
         return {
             "summary": [tuple(r) for r in app_module.build_group_summary(gdb)["participants"]],
@@ -662,13 +669,17 @@ def run_planned(app_module, tmp, ids):
                                app_module.build_group_summary(gdb)["earliest_date"]),
             "chart": app_module.build_resumen_chart_data(gdb),
             "monthly": app_module.build_user_monthly_chart_data(gdb, ids["admin_a"]),
-            "profile_tiles": re.findall(r'stat-tile-value">\s*([^<]+?)\s*<', profile),
+            # The profile's points band (#34): asados, points, a cargo del
+            # fuego, position pill - all must ignore a planned asado.
+            "profile_tiles": re.findall(r'(?:profile-points-num|profile-points-total|profile-pill-position)">\s*([^<]+?)\s*<', profile),
             "resumen": c.get("/resumen").get_data(as_text=True),
             "csv": c.get("/base-asados/csv").get_data(as_text=True),
         }
 
     gdb.row_factory = sqlite3.Row
     before = snapshot()
+    check("the profile's points band was actually read (else the comparison below proves nothing)",
+          len(before["profile_tiles"]) == 4, str(before["profile_tiles"]))
     resp = c.post("/asado/new", data={**form, "nombre": "Asado Futuro Smoke", "date": iso(future),
                                       "csrf_token": csrf(c), "form_token": form_token(c)})
     gdb.commit()
@@ -1115,6 +1126,249 @@ def run_fotos(app_module, tmp, ids):
 # BRAND (Brasa, 3.0.0 - issue #23): the rules in docs/brand/BRAND.md
 # that a script can actually check. No browser needed.
 # ---------------------------------------------------------------------
+def run_profile(app_module, tmp, ids):
+    """The profile page (issue #34): levels, points, position with its
+    tie-breaks, the 12 badges with their dates and rarity, the timeline,
+    "Comparte parrilla con", and the routes (own / other / view-as-group /
+    404 across groups). Built on its OWN throwaway group, "grupo-p", with
+    a story whose every number is known in advance."""
+    import datetime as dt
+    import config
+    import badges
+    import profiles
+    import asado_record as ar
+    import manage_groups
+    from accounts import connect_existing, create_member_account, find_group_by_slug
+    from werkzeug.security import generate_password_hash
+
+    section("15. profile (issue #34)")
+
+    # --- levels and formatting, no database ---
+    check("LEVELS starts at 0 points and goes up", config.LEVELS[0][2] == 0
+          and all(a[2] < b[2] for a, b in zip(config.LEVELS, config.LEVELS[1:])))
+    check("the 'a cargo del fuego' role is a real Rol", config.FIRE_ROLE in config.ROL_WEIGHTS)
+    check("0 points -> level 1 (Aprendiz)", profiles.level_for(0)["number"] == 1)
+    check("just under a threshold stays on the level below", profiles.level_for(9.99)["number"] == 1)
+    check("exactly on a threshold reaches it", profiles.level_for(10)["number"] == 2)
+    top = profiles.level_for(1000)
+    check("past the last threshold: last level, full bar, nothing missing",
+          top["number"] == config.LEVELS[-1][0] and top["progress"] == 1.0 and top["missing"] == 0)
+    check("points are shown with one decimal and a comma (11,4)", profiles.format_points(11.4) == "11,4")
+    check("29 February + 1 year -> 28 February", badges.add_years(dt.date(2024, 2, 29), 1) == dt.date(2025, 2, 28))
+    # A timestamp is the CHILE date of that moment, not the server's
+    # (UTC on PythonAnywhere): 02:00 UTC on 1 January is still 31
+    # December in Chile.
+    check("timestamps become Chile's date (02:00 UTC on 1 Jan -> 31 Dec)",
+          badges.timestamp_date("2026-01-01T02:00:00+00:00") == dt.date(2025, 12, 31))
+    # No arrival date at all: the tenure clock hasn't started, so there's
+    # no honest "Le falta 1 día" - the sheet shows the rule instead.
+    empty = {b["id"]: b for b in badges.compute({"participations": [], "cuts": [], "photos": []}, None, ar.today())}
+    check("no arrival date -> tenure badges say nothing about days missing",
+          empty["one_year"]["missing_text"] is None and not empty["one_year"]["earned"]
+          and empty["one_year"]["progress"] == 0, str(empty["one_year"]))
+
+    # --- the badge definitions themselves ---
+    icons = (REPO_ROOT / "templates" / "_icons.html").read_text(encoding="utf-8")
+    check("every badge has a unique id", len({b.id for b in badges.BADGES}) == len(badges.BADGES))
+    check("every badge's tier is gold, silver or bronze", all(b.tier in badges.TIER_LABELS for b in badges.BADGES))
+    missing = [b.icon for b in badges.BADGES if f'name == "{b.icon}"' not in icons]
+    check("every badge's icon exists in _icons.html", not missing, f"missing: {missing}")
+
+    # --- a group with a known story ---
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        manage_groups.create("grupo-p", "Grupo P", "ana_p", "pw-p", "Ana Asadora")
+    accounts_db = connect_existing("accounts.db")
+    group = find_group_by_slug(accounts_db, "grupo-p")
+    db = connect_existing(os.path.join(tmp, "groups", "grupo-p.db"))
+    ana = db.execute("SELECT id FROM users WHERE username = 'ana_p'").fetchone()["id"]
+    _, beto = create_member_account(accounts_db, db, group["id"], "beto_p", generate_password_hash("pw"), "Beto", "normal")
+    _, caro = create_member_account(accounts_db, db, group["id"], "caro_p", generate_password_hash("pw"), "Caro Díaz", "normal")
+
+    today = ar.today()
+    # Account dates: Ana 400 days ago (one anniversary passed, not two);
+    # Caro's account older than Beto's (the tie-break); Beto's created
+    # TODAY although he's been to asados for a year (his arrival must be
+    # his first asado, not the account - the v2.0 migration problem).
+    def set_created(username, day):
+        accounts_db.execute("UPDATE accounts SET created_at = ? WHERE username = ?",
+                            (day.isoformat() + " 12:00:00", username))
+    ana_since = today - dt.timedelta(days=400)
+    set_created("ana_p", ana_since)
+    set_created("caro_p", today - dt.timedelta(days=300))
+    set_created("beto_p", today)
+    accounts_db.commit()
+
+    # 12 asados on the 1st of each of the last 12 months (k=0 is this
+    # month). Every weight 1, so Asador = 1.0 point, Comensal = 0.7.
+    def month_start(k):
+        y, m = today.year, today.month - k
+        while m < 1:
+            m += 12
+            y -= 1
+        return dt.date(y, m, 1)
+
+    beef = config.CATEGORIAS_CON_DESPIECE[0]
+    full = lambda d: max(d, key=d.get)
+    coccion, superficie, local = full(config.COCCION_WEIGHTS), full(config.SUPERFICIE_WEIGHTS), full(config.LOCAL_WEIGHTS)
+    asador, comensal = config.FIRE_ROLE, "Comensal"
+    cuts = {6: ["Lomo Vetado"], 5: ["Lomo Vetado", "Entraña"], 4: ["Malaya"], 3: ["Plateada"], 2: ["Palanca"]}
+    places = {11: "Casa Uno", 10: "  casa   uno ", 9: "Quincho Dos", 8: "Parque Tres", 7: "Playa Cuatro", 6: "Campo Cinco"}
+    actor = ar.Actor(user_id=ana, name="Ana Asadora")
+    asado_ids = {}
+    for k in range(11, -1, -1):
+        people = [(ana, asador if k <= 9 else comensal)]
+        if k >= 10:
+            people += [(beto, comensal), (caro, comensal)]
+        asado_ids[k] = ar.create(db, ar.AsadoInput(
+            date=month_start(k).isoformat(), nombre=f"Asado mes {k}", tipos_carne=[beef],
+            coccion=coccion, superficie=superficie, local=local, participants=people,
+            cortes=cuts.get(k, []), location=places.get(k, "")), actor)
+    # A PLANNED asado with Ana in charge: must not count anywhere.
+    ar.create(db, ar.AsadoInput(
+        date=(today + dt.timedelta(days=20)).isoformat(), nombre="Asado planificado", tipos_carne=[beef],
+        coccion=coccion, superficie=superficie, local=local, participants=[(ana, asador)],
+        cortes=["Filete", "Abastero", "Asiento", "Ganso", "Posta Rosada"], location="Lugar Planificado"), actor)
+    # Beto uploads 10 photos to a confirmed asado (straight into the
+    # table: the upload itself is section 14's business).
+    for n in range(10):
+        db.execute("INSERT INTO asado_fotos (asado_id, public_id, width, height, added_by, added_at) VALUES (?, ?, 1, 1, ?, ?)",
+                   (asado_ids[11], f"brasa/dev/grupo-p/foto{n}", beto, f"{month_start(11).isoformat()} 10:0{n}:00"))
+    db.commit()
+
+    p = profiles.build(db, accounts_db, group, ana, today)
+    bt = profiles.build(db, accounts_db, group, beto, today)
+    cr = profiles.build(db, accounts_db, group, caro, today)
+    by_id = lambda prof: {b["id"]: b for b in prof["badges"]}
+    ia, ib, ic = by_id(p), by_id(bt), by_id(cr)
+
+    # Exact equality on purpose: the total is rounded once in
+    # group_stats(), so a float sum like 11.399999999999999 can't put
+    # someone a level too low with "Te faltan 0,0".
+    check("points: confirmed asados only (10 x 1.0 + 2 x 0.7 = 11.4), rounded exactly", p["points"] == 11.4, repr(p["points"]))
+    check("asados: 12 (the planned one doesn't count)", p["asados"] == 12, str(p["asados"]))
+    check("a cargo del fuego: 10 (the planned one doesn't count)", p["fire"] == 10, str(p["fire"]))
+    check("points this month: only this month's asado (1.0)", p["points_month"] == 1.0, repr(p["points_month"]))
+    check("level from the points: 11.4 -> level 2", p["level"]["number"] == 2, str(p["level"]))
+    # A float SUM can land a hair under a threshold (9.999999999999998
+    # instead of 10: older SQLite versions sum naively, newer ones
+    # compensate). group_stats() rounds the total to 2 decimals so the
+    # level never depends on that. Proven with a total that is
+    # deliberately a hair under 10, in a tiny in-memory database with
+    # just the columns group_stats() reads.
+    mem = sqlite3.connect(":memory:")
+    mem.row_factory = sqlite3.Row
+    mem.execute("CREATE TABLE asados (id INTEGER PRIMARY KEY, date TEXT, status TEXT)")
+    mem.execute("CREATE TABLE participations (user_id INTEGER, asado_id INTEGER, points REAL, rol TEXT)")
+    mem.execute("INSERT INTO asados VALUES (1, '2020-01-01', 'confirmado')")
+    mem.execute("INSERT INTO participations VALUES (1, 1, 9.999999999999998, 'Comensal')")
+    rounded = profiles.group_stats(mem, today)[1]["points"]
+    mem.close()
+    check("a total a hair under a threshold is rounded first (9.999999999999998 -> 10.0, level 2)",
+          rounded == 10.0 and profiles.level_for(rounded)["number"] == 2
+          and profiles.level_for(9.999999999999998)["number"] == 1, repr(rounded))
+    check("position: Ana 1st", p["position"] == 1, str(p["position"]))
+    check("tie on points AND asados -> the older account goes first (Caro 2nd, Beto 3rd)",
+          cr["position"] == 2 and bt["position"] == 3, f"Caro {cr['position']}, Beto {bt['position']}")
+
+    def earned_on(badge, k):
+        return badge["earned"] and badge["date"] == month_start(k)
+    check("Primer asado: dated on her first confirmed asado", earned_on(ia["first_asado"], 11))
+    check("Diez asados: dated on the 10th", earned_on(ia["ten_asados"], 2))
+    check("Bodas de plata not yet: 13 asados to go", not ia["silver_jubilee"]["earned"]
+          and ia["silver_jubilee"]["missing_text"] == "13 asados", ia["silver_jubilee"]["missing_text"])
+    check("Primer fuego / Mano firme: dated on the 1st and 10th time as Asador",
+          earned_on(ia["first_fire"], 9) and earned_on(ia["steady_hand"], 0))
+    check("Racha de brasas: completed in the 3rd month in a row", earned_on(ia["ember_streak"], 9))
+    # Caro's only run (2 months in a row) ended 10 months ago: it can't
+    # be extended, so it must not show as "Le falta 1 mes seguido".
+    check("a streak that ended long ago counts as 0, not as the old run",
+          not ic["ember_streak"]["earned"] and ic["ember_streak"]["progress"] == 0
+          and ic["ember_streak"]["missing_text"] == "3 meses seguidos", str(ic["ember_streak"]["missing_text"]))
+    check("Carnicero curioso: the 5th DISTINCT cut (a repeated cut doesn't count; the planned asado's cuts don't either)",
+          earned_on(ia["curious_butcher"], 2), str(ia["curious_butcher"]["date"]))
+    check("Trotamundos: 'Casa Uno' and '  casa   uno ' are ONE place",
+          earned_on(ia["globetrotter"], 6), str(ia["globetrotter"]["date"]))
+    check("Un año de brasas: dated on the anniversary; Dos años not yet",
+          ia["one_year"]["date"] == badges.add_years(ana_since, 1) and not ia["two_years"]["earned"])
+    check("Ojo de fotógrafo: Beto's 10th photo", ib["photographer"]["earned"] and not ia["photographer"]["earned"])
+    check("arrival is the FIRST ASADO when the account is newer (v2.0 migration)",
+          bt["arrival"] == month_start(11), str(bt["arrival"]))
+    check("rarity: Primer asado 100% (all three), Diez asados 33% (only Ana)",
+          ia["first_asado"]["rarity"] == 100 and ia["ten_asados"]["rarity"] == 33,
+          f'{ia["first_asado"]["rarity"]} / {ia["ten_asados"]["rarity"]}')
+    pending = [b for b in p["badges"] if not b["earned"]]
+    check("the next badge is the unearned one with the most progress",
+          p["next_badge"] is not None and p["next_badge"]["progress"] == max(b["progress"] for b in pending))
+    check("the row shows at most the 4 most recent badges, newest first",
+          len(p["recent_badges"]) == 4 and all(a["date"] >= b["date"] for a, b in zip(p["recent_badges"], p["recent_badges"][1:])))
+    kinds = {m["kind"] for m in p["milestones"]}
+    check("the timeline has arrival, first times, prizes and an anniversary, newest first",
+          {"arrival", "first", "prize", "anniversary"} <= kinds
+          and all(a["date"] >= b["date"] for a, b in zip(p["milestones"], p["milestones"][1:])), str(kinds))
+    check("the first asado appears ONCE in the timeline (not as a milestone and again as a badge)",
+          sum("primer asado" in m["text"].lower() for m in p["milestones"]) == 1)
+    mates = [(m["name"], m["together"]) for m in p["grill_mates"]]
+    check("Comparte parrilla con: Beto and Caro, 2 confirmed asados each", sorted(mates) == [("Beto", 2), ("Caro Díaz", 2)], str(mates))
+    check("a member id that isn't in this group -> None (404)", profiles.build(db, accounts_db, group, 9999, today) is None)
+    db.close()
+    accounts_db.close()
+
+    # --- over HTTP ---
+    flask_app = app_module.app
+    c = flask_app.test_client()
+    login(c, "ana_p", "pw-p")
+    own = c.get("/perfil")
+    html = own.get_data(as_text=True)
+    check("GET /perfil -> 200", own.status_code == 200, f"got {own.status_code}")
+    check("own profile: name, points, position and 'Lo que viene'",
+          "Ana Asadora" in html and "11,4" in html and "1.º del grupo" in html and "profile-next" in html)
+    check("own profile: 'Editar perfil' and 'Ver como el grupo'", "Editar perfil" in html and "Ver como el grupo" in html)
+    check("the login username never appears on a profile", "ana_p" not in html and "beto_p" not in html)
+    check("one sheet per badge + El camino del fuego, each id once",
+          html.count('<dialog class="sheet"') == len(badges.BADGES) + 1
+          and len(set(re.findall(r'<dialog class="sheet" id="([^"]+)"', html))) == len(badges.BADGES) + 1)
+    check("the navbar name links to your profile, marked current",
+          re.search(r'href="/perfil"[^>]*class="nav-username nav-current', html) is not None)
+    group_view = c.get("/perfil?vista=grupo").get_data(as_text=True)
+    check("?vista=grupo: the banner, and NO 'Lo que viene' or own-only buttons",
+          "Así te ve el grupo" in group_view and "profile-next" not in group_view
+          and "Editar perfil" not in group_view)
+    other = c.get(f"/perfil/{beto}").get_data(as_text=True)
+    check("someone else's profile: 'Invitar a un asado', no 'Lo que viene'",
+          "Invitar a un asado" in other and "profile-next" not in other and "Beto" in other)
+    check("/perfil/<your own id> -> redirects to /perfil",
+          c.get(f"/perfil/{ana}").headers.get("Location", "").endswith("/perfil"))
+    check("the old /usuario/<id> -> redirects to /perfil/<id>",
+          c.get(f"/usuario/{beto}").headers.get("Location", "").endswith(f"/perfil/{beto}"))
+    check("an unknown member -> 404", c.get("/perfil/9999").status_code == 404)
+    outsider = flask_app.test_client()
+    login(outsider, "admin_b", "pw-b")
+    resp = outsider.get(f"/perfil/{caro}")
+    check("another group's member -> 404, and nothing of theirs on the page",
+          resp.status_code == 404 and "Caro" not in resp.get_data(as_text=True), f"got {resp.status_code}")
+    check("anonymous /perfil -> login page", is_login_redirect(flask_app.test_client().get("/perfil")))
+
+    # The navbar's "you're on your profile" colour must beat :visited.
+    # Both rules are (0,2,0), so source ORDER decides: the current rule
+    # has to come after the ":visited" one (a browser can't be asked,
+    # since :visited colours can't be read back - CLAUDE.md).
+    css_text = (REPO_ROOT / "static" / "style.css").read_text(encoding="utf-8")
+    visited_at = css_text.find(".nav-username:visited")
+    current_at = css_text.find(".nav-username.nav-current")
+    check("navbar: the current-profile colour comes AFTER .nav-username:visited and repeats :visited",
+          0 <= visited_at < current_at and ".nav-username.nav-current:visited" in css_text,
+          f"visited at {visited_at}, current at {current_at}")
+
+    # Contrast of the new colour pairs (BRAND.md section 2).
+    css = (REPO_ROOT / "static" / "style.css").read_text(encoding="utf-8")
+    brand = dict(re.findall(r"--brasa-([a-z-]+):\s*(#[0-9A-Fa-f]{6})", css))
+    for text, bg, floor in (("pergamino", "cobre-oscuro", 4.5), ("cobre-oscuro", "banda", 4.5),
+                            ("cuero", "nogal", 4.5), ("pergamino", "cobre", 3.0), ("cobre", "pergamino", 3.0)):
+        ratio = _contrast(brand[text], brand[bg])
+        check(f"profile colours: {text} on {bg} >= {floor}:1", ratio >= floor, f"{ratio:.2f}:1")
+
+
 def _contrast(hex_a, hex_b):
     """WCAG 2.1 contrast ratio between two "#rrggbb" colours."""
     def lum(h):
@@ -1279,10 +1533,13 @@ def run_real_copy(app_module, tmp):
         for a in (newest, oldest):
             if a:
                 urls.append(f"/asado/{a['id']}")
-        urls += [f"/usuario/{r['id']}" for r in gdb.execute("SELECT id FROM users")]
+        # Every member's profile (#34). The logged-in member's own id
+        # redirects to /perfil, so these follow redirects (only these:
+        # following them everywhere would hide a bounce to /login).
+        urls += [f"/perfil/{r['id']}" for r in gdb.execute("SELECT id FROM users")] + ["/perfil?vista=grupo"]
         for url in sorted(set(urls)):
             try:
-                resp = client.get(url)
+                resp = client.get(url, follow_redirects=url.startswith("/perfil/"))
                 check(f"[{g_row['slug']}] GET {url} -> 200", resp.status_code == 200, f"got {resp.status_code}")
             except Exception as e:
                 check(f"[{g_row['slug']}] GET {url} -> 200", False, f"raised {type(e).__name__}: {e}")
@@ -1351,7 +1608,11 @@ def run_browser(app_module, tmp):
     # Screenshots go in their OWN temp folder, outside the throwaway site,
     # so they survive its cleanup - they're for looking at afterwards.
     shots = Path(tempfile.mkdtemp(prefix="asados-smoke-shots-"))
-    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/usuario/1"]
+    other_db = group_db(tmp, "grupo-a")
+    other_member = other_db.execute("SELECT id FROM users WHERE username = 'normal_a'").fetchone()[0]
+    other_db.close()
+    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes",
+             "/perfil", "/perfil?vista=grupo", f"/perfil/{other_member}"]
 
     try:
         with sync_playwright() as p:
@@ -1375,7 +1636,7 @@ def run_browser(app_module, tmp):
                     overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                     check(f"{width}px {path}: no page-level sideways scroll", overflow <= 0, f"{overflow}px too wide")
                     if width in (375, 1600):
-                        page.screenshot(path=str(shots / f"{width}{path.replace('/', '_') or '_home'}.png"), full_page=True)
+                        page.screenshot(path=str(shots / f"{width}{re.sub(r'[/?=]', '_', path) or '_home'}.png"), full_page=True)
                 if width in (bp, bp + 1):
                     page.goto(base + "/", wait_until="networkidle")
                     toggle = page.is_visible(".nav-toggle")
@@ -1417,7 +1678,7 @@ def run_browser(app_module, tmp):
             preview = page.evaluate("document.getElementById('points-summary').textContent")
             check("display name with markup shows as TEXT in the points preview",
                   payload in preview, f"preview text was: {preview[:120]!r}")
-            for path in ("/asado/new", "/", "/resumen", f"/usuario/{normal_id}", "/base-asados", "/config"):
+            for path in ("/asado/new", "/", "/resumen", f"/perfil/{normal_id}", "/perfil", "/base-asados", "/config"):
                 page.goto(base + path, wait_until="networkidle")
                 if path == "/asado/new":
                     page.select_option("select[name='participant_user_id']", str(normal_id))
@@ -1487,6 +1748,29 @@ def run_browser(app_module, tmp):
             fotos.CONFIG_FILE = original_config_file
             page.unroute("https://api.cloudinary.com/**")
             page.unroute("https://res.cloudinary.com/**")
+
+            # --- Profile bottom sheets (issue #34) ---
+            # A <dialog> only opens, closes on Esc and closes on a tap
+            # outside in a real browser; the test client can't see that.
+            for width in (320, 375, 1280):
+                page.set_viewport_size({"width": width, "height": 800})
+                page.goto(base + "/perfil", wait_until="networkidle")
+                page.click(".profile-rank")
+                page.wait_for_timeout(400)  # the sheet slides up for 0.22s; measure where it LANDS
+                is_open = page.evaluate("document.getElementById('sheet-path').open")
+                box = page.evaluate("(() => { const r = document.querySelector('#sheet-path').getBoundingClientRect();"
+                                    " return [r.left, r.right, r.bottom]; })()")
+                check(f"{width}px: tapping the rank opens 'El camino del fuego' as a sheet at the bottom",
+                      is_open and box[0] >= -1 and box[1] <= width + 1 and abs(box[2] - 800) <= 2, f"open={is_open}, box={box}")
+                page.keyboard.press("Escape")
+                check(f"{width}px: Esc closes the sheet",
+                      not page.evaluate("document.getElementById('sheet-path').open"))
+                page.click(".medal-row .medal-button")
+                opened = page.evaluate("[...document.querySelectorAll('dialog.sheet')].filter(d => d.open).length")
+                page.mouse.click(width // 2, 10)   # the dimmed page above the sheet
+                still = page.evaluate("[...document.querySelectorAll('dialog.sheet')].filter(d => d.open).length")
+                check(f"{width}px: a badge opens its sheet, and a tap outside closes it",
+                      opened == 1 and still == 0, f"open before={opened}, after={still}")
             browser.close()
     finally:
         server.shutdown()
@@ -1521,6 +1805,7 @@ def main():
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
+        run_profile(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:
