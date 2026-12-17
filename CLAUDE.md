@@ -77,6 +77,7 @@ python migrate_to_groups.py
 python migrate_locations_unique_name.py [path/to/group.db]   # v2.0.1: schema.sql had lost locations.name UNIQUE
 python migrate_add_asado_status.py [path/to/group.db]        # #17: asados.status, planned asados count only once confirmed
 python migrate_add_fotos.py [path/to/group.db]               # #28: asado_fotos, each asado's photo Galería
+python migrate_add_backoffice.py [path/to/accounts.db]       # backoffice: staff flag + scoring settings, on accounts.db (not the groups)
 # Run every migration on every deploy, oldest first. Each is additive
 # and idempotent, so an already-applied one is a no-op that says so.
 
@@ -732,6 +733,9 @@ yet, just one Flask app with a handful of routes:
 - `/calculadora` (`calculadora_page`) — "Calculadora de Asado": how
   much to buy for a group. Also touches no database. See "Calculadora
   de Asado" below
+- `/backoffice/...` (the `backoffice` blueprint, backoffice.py) — the
+  STAFF-only backoffice: Puntos (the scoring weights), Registro. 404
+  for everyone who isn't staff. See "The backoffice" below
 
 Data model (`schema.sql`): `users` ← `participations` → `asados` ←
 `asado_tipo_carne`, all classic many-to-many junction tables. `users`
@@ -832,9 +836,11 @@ group and "nico" in another would be indistinguishable to a human.
 from the current group's file, so an admin of one group has no powers
 elsewhere. `create_user_route`/`delete_user_route` work only on the
 current group's file — a member id from another group simply isn't in
-it. There is deliberately no "superadmin" flag yet: creating groups is
-done from the terminal (`manage_groups.py`), and terminal access IS the
-site-owner role. Add a flag only when a web page for it exists.
+it. Creating groups is done from the terminal (`manage_groups.py`), and
+terminal access IS the site-owner role. The one site-wide flag is
+**staff** (`accounts.is_staff`, Dec 2026), which opens the backoffice
+and is itself granted only from the terminal - see "The backoffice"
+below. It is NOT a superadmin: it gives no powers inside any group.
 
 **Writes that span both files.** The app can't share one transaction
 between `g.db` and `g.accounts_db`, so `create_member_account()` /
@@ -884,10 +890,76 @@ and a registered group whose file is missing is an error, not a skip.
 
 **Not built yet, on purpose:** web-based group creation, invitations,
 one login in several groups, per-group scoring weights (every group
-uses the same `config.py` — the user's call for now). If per-group
+uses the same weights, from the backoffice — the user's call for now). If per-group
 weights come, they must stay frozen at save time, and the FORMULA must
 never become editable from the browser: it runs through `eval()`,
 which is only safe because only the developer edits it.
+
+### The backoffice — staff change the scoring weights; the formula stays in code
+A separate, staff-only "site" at `/backoffice` (backoffice.py, a Flask
+blueprint, + `templates/backoffice/`), decided with the user in a design
+session (grilling, Dec 2026). Decision and rejected options:
+`docs/adr/0004-scoring-settings-live-in-the-database.md`; words
+(Backoffice, Staff, Categoría, Retirada) in GLOSSARY.md. Built in three
+PRs: (1) this base + Puntos + Registro, (2) Cortes (cut codes, the
+drawing's regions, apto parrilla, destacado, section), (3) the
+Calculadora's parameters.
+
+- **The weights live in accounts.db's `categorias`**, one row per option
+  of each variable (`carne`/`coccion`/`superficie`/`local`/`rol`), with
+  `peso`, and for Tipo de Carne `icono` and `abre_cortes` (was
+  `CATEGORIAS_CON_DESPIECE`). **config.py no longer has any weight** -
+  a second copy would be a trap; the starting values are recorded once,
+  as history, in `migrate_add_backoffice.py` (also what a fresh install
+  is seeded with, via `manage_groups.py`). The FORMULA stays in
+  config.py (`evaluate_formula()`): eval() is only safe because a
+  developer writes it. Global, not per group.
+- **`ajustes.py` is the one place they're read and changed.**
+  `cargar_puntos(accounts_db)` gives a `Puntos` snapshot (options,
+  weights, `calcular_puntos()` - what config.py's `calculate_points()`
+  was). app.py reads it ONCE per request (`current_puntos()`), and
+  `asado_record.create/update(db, data, actor, puntos)` take it as an
+  argument, so one save freezes weights from one moment. Scripts and
+  the smoke test load it the same way.
+- **Retired, never deleted, never renamed (yet).** An option's name is
+  the exact text stored in every group's asados. A retired one
+  (`activa = 0`) leaves the forms for NEW asados; an asado that already
+  has it keeps showing it, offers it (marked "(retirado)") and saves
+  with it at its last weight. `asado_record._validate()` enforces it:
+  active, or already on this asado (`ya_tenia`). Every variable keeps
+  at least one active option.
+- **Two steps, every change**: Revisar (old -> new, nothing written) ->
+  Confirmar. The confirmation page re-posts the same form; `guardar()`
+  works the changes out AGAIN against the database as it is then, so
+  two staff can't silently undo each other. One `ajustes_registro` row
+  per changed field (who, when, old -> new); no restore button. Weights:
+  0 to 10, max 2 decimals, comma or point (`parse_peso`, Decimal-based).
+- **Staff** (`accounts.is_staff`): site-wide, granted only by
+  `manage_groups.py staff <user> on|off`; `staff-create` makes a
+  groupless backoffice-only login, which logs straight in there.
+  `load_logged_in_user()` sets `g.staff` BEFORE the group steps and
+  apart from `g.username` (which group pages read as "logged in to a
+  group"). The way in: a link on Configuración (not the navbar - that
+  would move its breakpoint) and the URL. **Everyone else gets 404**,
+  anonymous included - not 403, not a login redirect.
+- **Look**: own layout (`backoffice/base.html`, not base.html), Nogal
+  header (`--color-backoffice`) with the Cuero B, Cuero for the current
+  section, 900px column, tables scroll sideways on a phone. Spanish.
+- **Each environment has its own settings** (local vs live accounts.db).
+  Real changes are made on the live site.
+- **Deploy**: `migrate_add_backoffice.py` is the first migration on
+  accounts.db, not the groups (`TARGET = "accounts"`, so the smoke
+  test's real-copy run aims it there). Before Reload, as always.
+- **Gotcha hit building it**: a `.visually-hidden` label (position:
+  absolute) inside a sideways-scrolling table escaped the wrapper and
+  widened the whole page on a phone; `.bo-check` is `position:
+  relative` for that. The browser sweep caught it.
+- Tested in smoke-test section 16 (404s, staff commands, two-step save,
+  every weight rule, retire/reactivate/add, the change reaching the next
+  save but never a stored point, the log, the migration on an old
+  accounts.db); proven to fail when the staff check or the retired rule
+  is removed. The other sections read weights through
+  `settings_as_config()`, never config.py.
 
 ### Calculadora de Asado — a planning aid, its numbers in one block
 `/calculadora` answers "how much do we buy?": kilos of meat split by
@@ -2517,8 +2589,9 @@ earlier iterations that each had a "formula lives in two places" bug
 risk (Python for real calculation, hand-written JS for the live
 preview — they drifted out of sync at least once in practice).
 
-**If the points formula/weights ever need to change, `config.py` is
-the ONLY file that should need editing.** The browser's live preview
+**Since Dec 2026 the WEIGHTS are changed in the backoffice, not here
+(see "The backoffice"); if the FORMULA ever needs to change, `config.py`
+is the ONLY file that should need editing.** The browser's live preview
 (in `new_asado.html`) asks the server for real numbers via
 `/api/points`, and builds its on-screen equation text by substituting
 `VARIABLE_LABELS` (also in `config.py`) into the same `FORMULA` string

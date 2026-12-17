@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+{#
+    backoffice/base.html - the layout of the staff-only BACKOFFICE.
+
+    Deliberately NOT an extension of the group site's base.html: the
+    backoffice is its own "site" (see backoffice.py), so it has its own
+    header and menu and none of the group navbar. What it shares is the
+    look - the same fonts, the same style.css and the same type and
+    colour tokens - so it still reads as Brasa.
+
+    The header is NOGAL (walnut), not the group site's Burdeo: one look
+    at the top of the screen tells you you're in the backoffice, where a
+    change reaches every group, and not inside one group. The Cuero B
+    sits on it (BRAND.md allows Cuero on Burdeo or Nogal).
+#}
+{% from "_icons.html" import icon %}
+{% from "_brand.html" import brand_mark %}
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2B2019">
+    {# Never indexed: a staff-only area has no business in a search engine. #}
+    <meta name="robots" content="noindex, nofollow">
+    <title>{% block title %}{% endblock %} – Backoffice – Brasa</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Besley:wght@700;800;900&family=Libre+Franklin:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
+</head>
+<body class="backoffice">
+    {# The menu. Its links are few and short, so it simply wraps on a
+       phone (flex-wrap) - no hamburger, no breakpoint to re-measure. #}
+    <header class="bo-header">
+        <a class="bo-brand" href="{{ url_for('backoffice.inicio') }}">
+            {{ brand_mark() }}<span>Backoffice</span>
+        </a>
+        <nav class="bo-nav" aria-label="Backoffice">
+            {% set actual = request.endpoint %}
+            <a href="{{ url_for('backoffice.puntos') }}"
+               class="bo-link{% if actual in ['backoffice.puntos', 'backoffice.revisar_puntos', 'backoffice.guardar_puntos'] %} bo-current{% endif %}"
+               {% if actual == 'backoffice.puntos' %}aria-current="page"{% endif %}>{{ icon("trophy") }}Puntos</a>
+            <a href="{{ url_for('backoffice.registro') }}"
+               class="bo-link{% if actual == 'backoffice.registro' %} bo-current{% endif %}"
+               {% if actual == 'backoffice.registro' %}aria-current="page"{% endif %}>{{ icon("history") }}Registro</a>
+        </nav>
+        <div class="bo-account">
+            <span class="bo-username" title="{{ g.staff.username }}">{{ g.staff.username }}</span>
+            {# Back to the group site - only for a staff account that has one. #}
+            {% if g.user_id %}<a class="bo-link" href="{{ url_for('index') }}">{{ icon("house") }}Volver a Brasa</a>{% endif %}
+            <a class="bo-link" href="{{ url_for('logout') }}">{{ icon("log-out") }}Salir</a>
+        </div>
+    </header>
+
+    <main class="container bo-main">
+        {% if success %}<p class="success-message" role="status">{{ success }}</p>{% endif %}
+        {% if error %}<p class="error-message" role="alert">{{ error }}</p>{% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="app-footer">Brasa · Backoffice · v{{ version }}</footer>
+</body>
+</html>

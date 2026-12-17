@@ -126,4 +126,17 @@
         <button type="submit" class="primary-button">Crear Usuario</button>
     </form>
 {% endif %}
+
+{# STAFF only (accounts.is_staff): the discreet way into the backoffice.
+   Nobody else sees this, and for anyone else /backoffice answers
+   "not found" (backoffice.py). Kept here rather than in the navbar:
+   a navbar link would change its width and move its measured
+   breakpoint (CLAUDE.md, the navbar notes). #}
+{% if g.staff %}
+<section class="config-backoffice">
+    <h2 class="section-title">Backoffice</h2>
+    <p>Los pesos de los puntos y demás ajustes de todo el sitio.</p>
+    <a class="secondary-button" href="{{ url_for('backoffice.inicio') }}">{{ icon("settings") }}Abrir el backoffice</a>
+</section>
+{% endif %}
 {% endblock %}

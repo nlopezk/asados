@@ -10,10 +10,16 @@
 # and adding one child table meant touching about seven places. Now the
 # routes and the seed script all go through this module:
 #
-#     data = asado_record.read_form(request.form)      # or build AsadoInput yourself
-#     asado_id = asado_record.create(db, data, actor)  # validates, writes, logs, commits
-#     asado_record.update(db, asado_id, data, actor)
+#     data = asado_record.read_form(request.form)              # or build AsadoInput yourself
+#     asado_id = asado_record.create(db, data, actor, puntos)  # validates, writes, logs, commits
+#     asado_record.update(db, asado_id, data, actor, puntos)
 #     asado_record.delete(db, asado_id, actor)
+#
+# `puntos` is an ajustes.Puntos snapshot: the site-wide scoring
+# settings (every option and its weight), read once from accounts.db by
+# the caller (app.py's current_puntos()). Passed in rather than read
+# here because this module only ever sees the GROUP's database; the
+# settings live in the site-wide one.
 #
 # Each either succeeds or raises AsadoInvalid (a Spanish, user-facing
 # message, safe to show in ?error=) / AsadoNotFound - and if it raises,
@@ -26,7 +32,10 @@
 #
 # DECISIONS THIS MODULE KEEPS EXACTLY (see CLAUDE.md for the why of each):
 #   * weights are FROZEN at save time; an edit re-freezes them from the
-#     CURRENT config.py (an edit is a new "freezing moment");
+#     CURRENT settings (an edit is a new "freezing moment");
+#   * a NEW asado may only use ACTIVE options; an edit may also keep a
+#     RETIRED option the asado already had (it stays at its last weight).
+#     See ajustes.py's header for what "retired" means;
 #   * on edit, participants, tipos de carne and cortes are REPLACED
 #     WHOLESALE, never diffed row by row - participation ids don't
 #     survive an edit;
@@ -47,11 +56,7 @@ from datetime import date as _date, datetime, timedelta, timezone
 
 from activity_log import log_create, log_edit, log_delete, diff_asado, now_timestamp
 from fotos import FotosInvalid, insert_fotos
-from config import (
-    TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, SUPERFICIE_WEIGHTS, LOCAL_WEIGHTS, ROL_WEIGHTS,
-    CATEGORIAS_CON_DESPIECE, CORTES_VACUNO,
-    get_shared_weights, get_rol_weight, get_tipo_carne_weights, calculate_points,
-)
+from config import CORTES_VACUNO
 
 # Every table whose rows belong to ONE asado and must go when it goes.
 # delete() empties them before the asado row (PRAGMA foreign_keys = ON
@@ -284,12 +289,12 @@ def read_form(form):
 DUPLICATE_PARTICIPANT = "Un mismo usuario no puede tener más de un rol en el mismo asado."
 
 
-def _clean_cortes(data):
+def _clean_cortes(data, puntos):
     """
     The cuts that will actually be saved. Two rules, both deliberate:
 
-    1. DROPPED ENTIRELY unless a category with a despiece
-       (CATEGORIAS_CON_DESPIECE) is among the tipos. This happens
+    1. DROPPED ENTIRELY unless a category that opens the cut picker
+       (puntos.categorias_con_despiece) is among the tipos. This happens
        legitimately: someone picks cuts, then switches Tipo de Carne
        before saving. The form keeps their picks visible in case they
        switch back; the server makes the final call.
@@ -297,12 +302,13 @@ def _clean_cortes(data):
        which would scramble it). A duplicate cut means nothing, so it's
        dropped rather than rejecting the whole submission.
     """
-    if not any(tc in CATEGORIAS_CON_DESPIECE for tc in data.tipos_carne):
+    con_despiece = puntos.categorias_con_despiece
+    if not any(tc in con_despiece for tc in data.tipos_carne):
         return []
     return list(dict.fromkeys(c for c in data.cortes if c))
 
 
-def _validate(db, data):
+def _validate(db, data, puntos, ya_tenia=None):
     """
     Checks every rule BEFORE anything is written, and returns what the
     writes need: (participants, cortes), where participants is a list of
@@ -317,14 +323,27 @@ def _validate(db, data):
       * at least one Tipo de Carne - before, an asado with none was
         saved AND scored as if its carne weight were 1 (config.py's
         max(..., default=1));
-      * every category must be one config.py knows - before, a tampered
+      * every category must be one the settings know (then config.py) - before, a tampered
         value was saved and silently scored at weight 1;
       * participant ids must be numbers (before: a 500 error);
       * the same member can't appear twice (one person can't hold two
         Roles at one asado).
     Checked against the real data before adding: every stored value was
     already a known config.py value, so no existing asado breaks.
+
+    RETIRED OPTIONS (the backoffice, Dec 2026): a value must be ACTIVE,
+    or be one this asado ALREADY HAD before the edit (`ya_tenia`, a dict
+    {variable: set of names}; None for a new asado). That's what lets an
+    old asado with a retired category be edited and saved without being
+    forced to change it, while nobody can pick a retired option for
+    anything new - not even by tampering with the form.
     """
+    ya_tenia = ya_tenia or {}
+
+    def permitido(variable, nombre):
+        return puntos.esta_activa(variable, nombre) or (
+            puntos.conoce(variable, nombre) and nombre in ya_tenia.get(variable, ()))
+
     if not data.nombre.strip():
         raise AsadoInvalid("Falta el nombre del asado.")
     try:
@@ -334,15 +353,15 @@ def _validate(db, data):
     if not data.tipos_carne:
         raise AsadoInvalid("Elegí al menos un Tipo de Carne.")
     for tc in data.tipos_carne:
-        if tc not in TIPO_CARNE_WEIGHTS:
-            raise AsadoInvalid(f"Tipo de Carne desconocido: {tc}.")
-    for label, value, known in (("Cocción", data.coccion, COCCION_WEIGHTS),
-                                ("Superficie", data.superficie, SUPERFICIE_WEIGHTS),
-                                ("Local", data.local, LOCAL_WEIGHTS)):
-        if value not in known:
-            raise AsadoInvalid(f"Valor de {label} desconocido: {value or '(vacío)'}.")
+        if not permitido("carne", tc):
+            raise AsadoInvalid(f"Tipo de Carne desconocido o retirado: {tc}.")
+    for label, variable, value in (("Cocción", "coccion", data.coccion),
+                                   ("Superficie", "superficie", data.superficie),
+                                   ("Local", "local", data.local)):
+        if not permitido(variable, value):
+            raise AsadoInvalid(f"Valor de {label} desconocido o retirado: {value or '(vacío)'}.")
 
-    cortes = _clean_cortes(data)
+    cortes = _clean_cortes(data, puntos)
     for corte in cortes:
         if corte not in CORTES_VACUNO:
             raise AsadoInvalid(f"Corte desconocido: {corte}.")
@@ -355,8 +374,8 @@ def _validate(db, data):
             user_id = int(str(raw_id).strip())
         except ValueError:
             raise AsadoInvalid("Participante inválido.")
-        if rol not in ROL_WEIGHTS:
-            raise AsadoInvalid(f"Rol desconocido: {rol or '(vacío)'}.")
+        if not permitido("rol", rol):
+            raise AsadoInvalid(f"Rol desconocido o retirado: {rol or '(vacío)'}.")
         chosen.append((user_id, rol))
     if len(chosen) != len({uid for uid, _ in chosen}):
         raise AsadoInvalid(DUPLICATE_PARTICIPANT)
@@ -376,13 +395,13 @@ def _validate(db, data):
 # ---------------------------------------------------------------------
 # WRITING - shared by create() and update()
 # ---------------------------------------------------------------------
-def _write_children(db, asado_id, data, participants, cortes):
+def _write_children(db, asado_id, data, participants, cortes, puntos):
     """Inserts the asado's child rows, freezing each one's weight NOW
-    (see schema.sql: config.py's weights may change later, and stored
-    points must keep the weights that produced them)."""
+    (see schema.sql: the weights may change later in the backoffice, and
+    stored points must keep the weights that produced them)."""
     # Every selected Tipo de Carne with its OWN weight, not just the
     # winning max on the asados row - so a later look shows WHY it won.
-    tipo_carne_weights = get_tipo_carne_weights(data.tipos_carne)
+    tipo_carne_weights = puntos.tipo_carne_weights(data.tipos_carne)
     for tc in data.tipos_carne:
         db.execute(
             "INSERT INTO asado_tipo_carne (asado_id, tipo_carne, tipo_carne_weight) VALUES (?, ?, ?)",
@@ -395,8 +414,8 @@ def _write_children(db, asado_id, data, participants, cortes):
     for user_id, _name, rol in participants:
         db.execute(
             "INSERT INTO participations (asado_id, user_id, rol, rol_weight, points) VALUES (?, ?, ?, ?, ?)",
-            (asado_id, user_id, rol, get_rol_weight(rol),
-             calculate_points(data.tipos_carne, data.coccion, data.superficie, data.local, rol)),
+            (asado_id, user_id, rol, puntos.rol_weight(rol),
+             puntos.calcular_puntos(data.tipos_carne, data.coccion, data.superficie, data.local, rol)),
         )
 
 
@@ -446,22 +465,23 @@ _SCALAR_COLUMNS = ("date", "nombre", "description", "coccion", "superficie", "lo
 # ---------------------------------------------------------------------
 # THE INTERFACE
 # ---------------------------------------------------------------------
-def create(db, data, actor):
+def create(db, data, actor, puntos):
     """
     Saves a NEW asado with all its child rows, logs it, and commits.
+    `puntos` is the ajustes.Puntos snapshot whose weights get frozen.
     Returns the new asado's id. Raises AsadoInvalid (nothing written).
     """
-    participants, cortes = _validate(db, data)
+    participants, cortes = _validate(db, data, puntos)
     # "carne" is the MAX weight among the selected Tipos de Carne - the
     # one that feeds the formula (multiple types never stack).
-    shared_weights = get_shared_weights(data.tipos_carne, data.coccion, data.superficie, data.local)
+    shared_weights = puntos.shared_weights(data.tipos_carne, data.coccion, data.superficie, data.local)
     placeholders = ", ".join("?" for _ in _SCALAR_COLUMNS)
     cursor = db.execute(
         f"INSERT INTO asados ({', '.join(_SCALAR_COLUMNS)}) VALUES ({placeholders})",
         _scalar_values(data, shared_weights, status_for(data.date)),
     )
     asado_id = cursor.lastrowid
-    _write_children(db, asado_id, data, participants, cortes)
+    _write_children(db, asado_id, data, participants, cortes, puntos)
     # The photos picked on the new-asado form (issue #28), in the SAME
     # transaction: a refused photo means no asado either, never an asado
     # saved with half its photos.
@@ -479,10 +499,10 @@ def create(db, data, actor):
     return asado_id
 
 
-def update(db, asado_id, data, actor):
+def update(db, asado_id, data, actor, puntos):
     """
     Replaces an existing asado's details and ALL its child rows with
-    `data`, re-freezing every weight from the CURRENT config.py, logs
+    `data`, re-freezing every weight from the CURRENT settings (`puntos`), logs
     exactly which fields changed, and commits.
     Raises AsadoNotFound or AsadoInvalid (nothing written either way).
 
@@ -497,12 +517,19 @@ def update(db, asado_id, data, actor):
     old_asado = db.execute("SELECT * FROM asados WHERE id = ?", (asado_id,)).fetchone()
     if old_asado is None:
         raise AsadoNotFound(asado_id)
-    participants, cortes = _validate(db, data)
 
-    # The "before" picture for the activity-log diff, captured BEFORE the
-    # wholesale replace below deletes the old child rows.
+    # The "before" picture, captured BEFORE the wholesale replace below
+    # deletes the old child rows. Used twice: for the activity-log diff,
+    # and to let validation accept a RETIRED option this asado already had.
     old_tipos = [r["tipo_carne"] for r in db.execute(
         "SELECT tipo_carne FROM asado_tipo_carne WHERE asado_id = ? ORDER BY id", (asado_id,))]
+    old_roles = {r["rol"] for r in db.execute(
+        "SELECT rol FROM participations WHERE asado_id = ?", (asado_id,))}
+    ya_tenia = {"carne": set(old_tipos), "coccion": {old_asado["coccion"]},
+                "superficie": {old_asado["superficie"]}, "local": {old_asado["local"]},
+                "rol": old_roles}
+    participants, cortes = _validate(db, data, puntos, ya_tenia)
+
     old_cortes = [r["corte"] for r in db.execute(
         "SELECT corte FROM asado_cortes WHERE asado_id = ? ORDER BY id", (asado_id,))]
     old_participants = [f"{r['name']} ({r['rol']})" for r in db.execute(
@@ -510,7 +537,7 @@ def update(db, asado_id, data, actor):
            JOIN users ON participations.user_id = users.id
            WHERE participations.asado_id = ? ORDER BY participations.id""", (asado_id,))]
 
-    shared_weights = get_shared_weights(data.tipos_carne, data.coccion, data.superficie, data.local)
+    shared_weights = puntos.shared_weights(data.tipos_carne, data.coccion, data.superficie, data.local)
     # Worked out ONCE, so the row and the log entry below can't disagree
     # if a save happens to straddle midnight.
     old_status, new_status = old_asado["status"], status_for(data.date)
@@ -519,7 +546,7 @@ def update(db, asado_id, data, actor):
                _scalar_values(data, shared_weights, new_status) + (asado_id,))
     for table in REPLACED_ON_EDIT:  # wholesale replace - NOT the photos, see the header
         db.execute(f"DELETE FROM {table} WHERE asado_id = ?", (asado_id,))
-    _write_children(db, asado_id, data, participants, cortes)
+    _write_children(db, asado_id, data, participants, cortes, puntos)
 
     changes = diff_asado(
         old_asado,
