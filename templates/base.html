@@ -52,8 +52,17 @@
          project's own established discipline, this fixes itself going
          forward with zero extra steps. -->
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
+    {# A page that needs its own stylesheet adds it here, AFTER style.css
+       so it can use style.css's :root variables. Only wrapped.html does
+       (static/wrapped.css), with the same ?v= cache busting as above. #}
+    {% block extra_head %}{% endblock %}
 </head>
-<body>
+{# body_class / navbar / footer are blocks so a full-screen page can
+   leave the chrome out: only wrapped.html (issue #39) does, to show its
+   cards edge to edge like a phone story. Every other page inherits all
+   three unchanged. #}
+<body class="{% block body_class %}{% endblock %}">
+    {% block navbar %}
     <!-- CURRENT-SECTION HIGHLIGHT: request.endpoint is Flask's name for
          whichever view function is handling THIS request (e.g.
          "new_asado", "resumen_page") — Flask injects the "request"
@@ -76,9 +85,13 @@
          while it was being written; say "curly-percent" or similar in
          words instead if this ever needs describing again. -->
     {% set home_endpoints = ['index', 'view_asado'] %}
-    {% set ubicaciones_endpoints = ['locations_page', 'create_location', 'edit_location', 'delete_location'] %}
-    {% set config_endpoints = ['config_page', 'create_user_route', 'delete_user_route', 'update_profile'] %}
+    {# Ubicaciones has no navbar link of its own since Dec 2026: it's
+       reached from a card on the Config page, so its routes count as
+       "inside Config" and keep Config marked. #}
+    {% set config_endpoints = ['config_page', 'create_user_route', 'delete_user_route', 'update_profile',
+                               'locations_page', 'create_location', 'edit_location', 'delete_location'] %}
     {% set base_asados_endpoints = ['base_asados', 'base_asados_csv'] %}
+    {% set herramientas_endpoints = ['herramientas_page', 'calculadora_page'] %}
     <!-- aria-label names this landmark: pages with page numbers have a
          second <nav> (the pagination), and a screen reader listing
          "navigation, navigation" can't tell them apart (UI review, 2.1.0). -->
@@ -128,13 +141,14 @@
                 <a href="{{ url_for('resumen_page') }}"
                    class="nav-link {% if request.endpoint == 'resumen_page' %}nav-current{% endif %}">{{ icon("trophy") }}Resumen</a>
                 <a href="{{ url_for('base_asados') }}"
-                   class="nav-link {% if request.endpoint in base_asados_endpoints %}nav-current{% endif %}">{{ icon("table-2") }}Base de Asados</a>
-                <a href="{{ url_for('locations_page') }}"
-                   class="nav-link {% if request.endpoint in ubicaciones_endpoints %}nav-current{% endif %}">{{ icon("map-pin") }}Ubicaciones</a>
+                   class="nav-link {% if request.endpoint in base_asados_endpoints %}nav-current{% endif %}">{{ icon("table-2") }}Base</a>
+                {# Herramientas: the tools (today the Calculadora). Adding
+                   this link moved the navbar's measured breakpoint - see
+                   the @media block's comment in style.css. #}
+                <a href="{{ url_for('herramientas_page') }}"
+                   class="nav-link {% if request.endpoint in herramientas_endpoints %}nav-current{% endif %}">{{ icon("wrench") }}Herramientas</a>
                 <a href="{{ url_for('config_page') }}"
                    class="nav-link {% if request.endpoint in config_endpoints %}nav-current{% endif %}">{{ icon("settings") }}Config</a>
-                {# title= shows the full name on hover when a long one is
-                   cut short with "…" by .nav-username's width cap. #}
                 <a href="{{ url_for('activity_log_page') }}"
                    class="nav-link {% if request.endpoint == 'activity_log_page' %}nav-current{% endif %}">{{ icon("history") }}Actividad</a>
                 <!-- "Salir" deliberately never gets nav-current — it isn't
@@ -147,7 +161,14 @@
                    the section links. (Actividad moved in front of the name
                    for the same reason: it's a section.) #}
                 <span class="nav-account">
-                    <span class="nav-username" title="{{ g.name }}">{{ icon("user") }}{{ g.name }}</span>
+                    {# Your own name is a link to your own profile page.
+                       Marked current only on YOUR profile, not on someone
+                       else's (request.view_args holds the URL's user_id).
+                       title= shows the full name on hover when a long one
+                       is cut short with "…" by .nav-username's width cap. #}
+                    <a href="{{ url_for('user_profile', user_id=g.user_id) }}"
+                       class="nav-username {% if request.endpoint == 'user_profile' and request.view_args.get('user_id') == g.user_id %}nav-current{% endif %}"
+                       title="{{ g.name }} - mi perfil">{{ icon("user") }}{{ g.name }}</a>
                     <a href="{{ url_for('logout') }}" class="nav-link nav-link-quiet">{{ icon("log-out") }}Salir</a>
                 </span>
             </div>
@@ -175,6 +196,7 @@
         }
     </script>
     {% endif %}
+    {% endblock %}
 
     <!-- container_extra_class lets a page opt into the wider layout
          (see .container-wide in style.css) — only base_asados.html and
@@ -197,6 +219,7 @@
          INTO the header, as BRAND.md's header pattern asks, with a width
          cap (.nav-group-name) that keeps the breakpoint measurable - so
          the footer now names the app instead. -->
+    {% block footer %}
     <footer class="app-footer">
         {# One line: the app's name and version. The separator is drawn
            by CSS (.app-footer-meta) BETWEEN items, so nothing can leave a
@@ -209,5 +232,6 @@
            card's epigraph, and it shouldn't appear twice on one screen. #}
         {% if g.username %}<span class="app-footer-quote">“Soñás la hoguera donde siempre sos la leña” — Indio, 1949-2026</span>{% endif %}
     </footer>
+    {% endblock %}
 </body>
 </html>

@@ -26,3 +26,17 @@ The migration shipped as planned, in one change. Decisions taken while applying 
 - **The header is the B plus the group's name**, as BRAND.md's header pattern says, not the B next to the BRASA logotype: two logo files side by side would be the horizontal version BRAND.md forbids.
 - **The per-user colours were replaced** with a palette checked for the cream page (the old one was built for the dark surface). Everyone's colour changed.
 - The bottom menu, the podium medals and the selectable icon circles stayed out, as their own issues (#24, #25, #26).
+
+## Rules, not page designs (December 2026)
+
+BRAND.md had started to read like a set of screen designs ("the leader
+gets a Banda section", "a 60 px circle"), which tied every new page to
+what was imagined in November. It was split in two: **rules** (spirit,
+colour roles, contrast, type, logo), which stay binding, and
+**examples** (section 3), which show how the rules have been applied
+and are no longer required. One rule changed: **Nogal may be a dark
+surface in the app for something the group earns** (the leader, a
+record, a streak), one per screen, with Pergamino text and Cuero
+highlights; before, it was only for print and merch. A "no gloss, glass,
+gradients or drop shadows" rule was written down; it was already the
+practice. Approved by the committee before merging.

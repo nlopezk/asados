@@ -41,7 +41,7 @@
          a screen reader just says "pop-up button" (UI review, 2.1.0). -->
     <select name="tipo_carne" required aria-label="Tipo de carne">
         {% for option in tipo_carne_options %}
-            <option value="{{ option }}" {% if selected == option %}selected{% endif %}>{{ option }}</option>
+            <option value="{{ option }}" {% if selected == option %}selected{% endif %}>{{ option }}{% if option in opciones_retiradas|default([]) %} (retirado){% endif %}</option>
         {% endfor %}
     </select>
     <span class="weight-hint tipo-carne-weight-hint"></span>
@@ -62,7 +62,7 @@
     </select>
     <select name="participant_rol" required aria-label="Rol del participante">
         {% for option in rol_options %}
-            <option value="{{ option }}" {% if rol == option %}selected{% endif %}>{{ option }}</option>
+            <option value="{{ option }}" {% if rol == option %}selected{% endif %}>{{ option }}{% if option in opciones_retiradas|default([]) %} (retirado){% endif %}</option>
         {% endfor %}
     </select>
     <span class="weight-hint participant-weight-hint"></span>
@@ -193,7 +193,7 @@
     </label>
     <select id="coccion" name="coccion" required>
         {% for option in coccion_options %}
-            <option value="{{ option }}" {% if asado and asado.coccion == option %}selected{% endif %}>{{ option }}</option>
+            <option value="{{ option }}" {% if asado and asado.coccion == option %}selected{% endif %}>{{ option }}{% if option in opciones_retiradas|default([]) %} (retirado){% endif %}</option>
         {% endfor %}
     </select>
 
@@ -202,7 +202,7 @@
     </label>
     <select id="superficie" name="superficie" required>
         {% for option in superficie_options %}
-            <option value="{{ option }}" {% if asado and asado.superficie == option %}selected{% endif %}>{{ option }}</option>
+            <option value="{{ option }}" {% if asado and asado.superficie == option %}selected{% endif %}>{{ option }}{% if option in opciones_retiradas|default([]) %} (retirado){% endif %}</option>
         {% endfor %}
     </select>
 
@@ -211,7 +211,7 @@
     </label>
     <select id="local" name="local" required>
         {% for option in local_options %}
-            <option value="{{ option }}" {% if asado and asado.local == option %}selected{% endif %}>{{ option }}</option>
+            <option value="{{ option }}" {% if asado and asado.local == option %}selected{% endif %}>{{ option }}{% if option in opciones_retiradas|default([]) %} (retirado){% endif %}</option>
         {% endfor %}
     </select>
 

@@ -43,6 +43,8 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Put a new version on the live site | [7](#7-release-and-deploy) |
 | Get the live data onto my PC, back up, add a person or group | [8](#8-data-chores) |
 | Set up photos (Cloudinary), or clean up leftover photos | [8.6](#86-photos-cloudinary) |
+| Change the Calculadora de Asado's numbers (grams per person, meat split...) | [8.7](#87-the-calculadora-de-asados-numbers) |
+| Change a points weight, add or retire an option (the Backoffice) | [8.8](#88-the-backoffice-points-weights) |
 | Fix something that went wrong | [9](#9-when-something-goes-wrong) |
 | Remember what I must never do | [10](#10-never-do-these) |
 | See every command at once | [11](#11-cheat-sheet) |
@@ -222,6 +224,17 @@ looks unchanged, hard refresh with **Ctrl+Shift+R**.
 Or let Claude do the clicking. **Claude:** `/run`: it starts the app and
 drives it in a browser to see the change working.
 
+**The Brasa Wrapped out of season.** `/wrapped` only opens 23 Jun – 22 Jul
+and 24 Dec – 22 Jan. To see it on another day, start the app with a
+pretend date (it only affects the Wrapped, and only on your PC):
+
+**PowerShell:** `$env:WRAPPED_HOY="2026-12-28"; python app.py`
+
+The banner and `/wrapped` then show "Fecha simulada: 2026-12-28". Close
+that PowerShell window (or `Remove-Item Env:WRAPPED_HOY`) to go back to
+the real date. `/wrapped?s=5` opens on card 5 and `?quieto=1` turns the
+animations off - handy for screenshots.
+
 ### 4.3 Review: "is this code right?"
 
 All in **Claude**:
@@ -377,6 +390,7 @@ python3 migrate_to_groups.py
 python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
 python3 migrate_add_fotos.py
+python3 migrate_add_backoffice.py
 ```
 (If Claude's printed list has more migrations than this, use Claude's
 list: it's read from README, which is always current.)
@@ -493,6 +507,62 @@ python3 cleanup_fotos.py --delete    # lists, asks, then deletes
 ```
 It ignores anything uploaded in the last 24 hours (someone may be
 filling in a form right now).
+
+### 8.7 The Calculadora de Asado's numbers
+
+The calculator (**Herramientas** in the menu, then **Calculadora de Asado**) takes all
+its numbers from **one block at the top of `calculadora.py`**, called
+PARÁMETROS: grams per person, how much women and children count, the
+split between meats, charcoal, bread, drinks, salad and salt. The
+first version uses Corrales del Sur's numbers
+(`docs/research/corralesdelsur-calculadora-de-asado.md`).
+
+To change them, in **Claude**:
+```
+Change the Calculadora's parameters: <e.g. 500 g per person for a plated lunch, children count 0.6>
+```
+or edit that block yourself, then run the smoke test (4.1). The smoke
+test checks the calculator against fixed examples, so it **will fail
+after a change on purpose**: Claude updates those examples in the same
+change. Nothing is saved and nothing affects points, so a change here
+is safe to deploy like any code change (7).
+
+### 8.8 The Backoffice (points weights)
+
+The points **weights** (how much "Gas", "Disco" or "Comensal" is worth)
+are no longer in `config.py`. You change them on the website, in the
+**Backoffice**: a staff-only part of the site. The **formula** itself is
+still in `config.py`, and only Claude/you change it in code.
+
+**Once, to let yourself in** (on **PythonAnywhere**, for the live site;
+the same command in **PowerShell** with `python` for your PC):
+```bash
+python3 manage_groups.py staff nlopezk on
+```
+Then on the site: **Config** → **Abrir el backoffice** (or go to
+`/backoffice`). For a developer who only needs the backoffice, with no
+group: `python3 manage_groups.py staff-create <username> <password>`.
+Nobody else even sees that the address exists (they get "not found").
+
+**Changing something** (Backoffice → **Puntos**):
+1. Change the weights in one table (a comma or a point both work, 0 to
+   10, up to 2 decimals), untick **Activa** to retire an option, or open
+   "Agregar una opción" under a table.
+2. **Revisar cambios** shows old → new. Nothing is saved yet.
+3. **Confirmar**. It applies at once, in every group.
+
+Good to know:
+- **Old asados never change.** Each keeps the weights it was saved
+  with. Planned asados take the new weights when they're next saved
+  (for example, when confirmed).
+- **Retire, don't delete.** A retired option disappears for new asados.
+  Old asados that use it keep it. You can tick **Activa** again anytime.
+- Names can't be changed yet (they're stored in every asado).
+- **Registro** lists every change: who, when, old → new. To undo,
+  change it back.
+- Your PC and the live site have **separate** settings. Make real
+  changes on the live site. Copying the live data to your PC (8.1)
+  brings them along.
 
 ---
 
@@ -613,6 +683,7 @@ first letters and the menu fills in the rest).
 |---|---|
 | `python app.py` | Run the app at http://127.0.0.1:5000 |
 | `python .claude/skills/smoke-test/smoke_test.py [--all]` | Smoke test |
+| `$env:WRAPPED_HOY="2026-12-28"; python app.py` | Run the app with a pretend date for the Wrapped (4.2) |
 | `python .claude/skills/new-migration/compare_schema.py` | Do the databases match `schema.sql`? |
 | `python .claude/skills/release/release_check.py` | Pre-release safety scan (read-only) |
 | `python backup_db.py` | Back up everything now |
@@ -630,6 +701,7 @@ first letters and the menu fills in the rest).
 | `git pull` + every `python3 migrate_*.py` + Reload | Deploy (section 7.2) |
 | `python3 manage_groups.py list` | Groups, member counts, export tokens |
 | `python3 manage_groups.py create ...` | New group (8.4) |
+| `python3 manage_groups.py staff <user> on` | Let someone into the Backoffice (8.8) |
 | `python3 create_user.py <group> <user> <pass> "<Name>" [admin]` | New person (8.3) |
 
 ---

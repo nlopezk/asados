@@ -27,12 +27,15 @@ from urllib.parse import urlparse  # checking login's ?next= stays on this site 
 from flask import Flask, render_template, request, redirect, url_for, g, jsonify, session, Response
 from werkzeug.security import check_password_hash, generate_password_hash
 from config import (
-    calculate_points,  # only for /api/points' live preview; saving goes through asado_record
-    TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, SUPERFICIE_WEIGHTS,
-    LOCAL_WEIGHTS, ROL_WEIGHTS, FORMULA, VARIABLE_LABELS,
+    FORMULA, VARIABLE_LABELS,
     # Descriptive-only, never scored — see config.py's NON-SCORING banner.
-    CATEGORIAS_CON_DESPIECE, CORTES_VACUNO, ICONOS_TIPO_CARNE,
+    CORTES_VACUNO,
 )
+# The scoring SETTINGS (every option of every variable and its weight)
+# live in accounts.db since Dec 2026, changed from the backoffice - see
+# ajustes.py, and current_puntos() below for how a request reads them.
+import ajustes
+import backoffice                   # the staff-only "site" at /backoffice - see backoffice.py
 from backup_db import backup_database
 from activity_log import now_timestamp
 # Saving, editing and deleting an asado (and its child rows, frozen
@@ -42,6 +45,8 @@ from activity_log import now_timestamp
 import asado_record
 from asado_record import parse_decimal
 import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
+import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
 from accounts import (
     connect_existing, group_db_path, find_account_by_username, resolve_membership,
     find_group_by_export_token, create_member_account, delete_member_account,
@@ -73,7 +78,7 @@ BACKUP_ROOT = "backups"
 # version is cut (see CLAUDE.md). Nothing ties these three together
 # automatically; forgetting to bump this is a real, easy-to-repeat
 # mistake, so check it specifically before tagging a new release.
-VERSION = "3.1.0"
+VERSION = "3.3.0"
 
 # How many rows to show per page before showing a "next" arrow, on the
 # home page and on Base de Asados respectively. Base de Asados can show
@@ -126,7 +131,9 @@ SEMESTRES = [
 # profile's history) show planned ones too, with their label, and so
 # deliberately don't use it. A hard-coded literal, never built from
 # anything submitted, so it's safe to paste into SQL.
-ONLY_CONFIRMED = "asados.status = 'confirmado'"
+# Defined in asado_record.py since the Wrapped (#39), so modules that
+# can't import app.py share the exact same text; same value as before.
+ONLY_CONFIRMED = asado_record.ONLY_CONFIRMED
 
 RESUMEN_SORT_COLUMNS = {
     "usuario": "users.name",
@@ -479,6 +486,28 @@ def get_accounts_db():
     return g.accounts_db
 
 
+def current_puntos():
+    """
+    The site-wide scoring settings (ajustes.Puntos: every option of
+    every scored variable, with its weight), read from accounts.db ONCE
+    per request and kept on g, like the database connections above.
+
+    One snapshot per request matters for saving: every weight frozen
+    onto one asado then comes from the same moment, even if a staff
+    member saves a change in the backoffice at that very second.
+    """
+    if "puntos" not in g:
+        g.puntos = ajustes.cargar_puntos(get_accounts_db())
+    return g.puntos
+
+
+# The staff-only backoffice (/backoffice) lives in its own file and
+# borrows this request's accounts.db connection - see backoffice.py's
+# header for why it's handed over this way instead of imported.
+backoffice.configurar(get_accounts_db)
+app.register_blueprint(backoffice.bp)
+
+
 @app.teardown_appcontext
 def close_db(exception=None):
     """Flask automatically calls this after every request finishes,
@@ -772,8 +801,16 @@ def load_logged_in_user():
     #   g.username    the login username
     #   g.name/g.role display name and role within this group
     #   g.group       the group itself (id, slug, name) — via current_group()
+    #   g.staff       STAFF only (accounts.is_staff, the backoffice): a
+    #                 small dict {"account_id", "username"}, else None.
+    #                 Set right after step 1, BEFORE the group steps, on
+    #                 purpose: a staff account may belong to no group at
+    #                 all and still has to reach the backoffice. It is
+    #                 kept apart from g.username/g.user_id, which every
+    #                 group page reads as "logged in to a group".
     g.account_id = g.user_id = g.username = g.name = g.role = None
     g.group = None
+    g.staff = None
 
     account_id = session.get("account_id")
     if account_id is None:
@@ -781,10 +818,12 @@ def load_logged_in_user():
 
     accounts_db = get_accounts_db()
     account = accounts_db.execute(
-        "SELECT id, username FROM accounts WHERE id = ?", (account_id,)
+        "SELECT id, username, is_staff FROM accounts WHERE id = ?", (account_id,)
     ).fetchone()
     if account is None:
         return  # account deleted since this cookie was issued
+    if account["is_staff"]:
+        g.staff = {"account_id": account["id"], "username": account["username"]}
 
     group, member_id = resolve_membership(accounts_db, account["id"])
     if group is None:
@@ -857,6 +896,13 @@ def login():
             # redirect loop. (Only reachable with the RIGHT password, so
             # it reveals nothing to someone guessing.)
             group, _member_id = resolve_membership(accounts_db, account["id"])
+            if group is None and account["is_staff"]:
+                # A STAFF account with no group (a developer's
+                # backoffice-only login): log in, straight to the
+                # backoffice - there's no group site to show it.
+                session.clear()
+                session["account_id"] = account["id"]
+                return redirect(url_for("backoffice.inicio"))
             if group is None:
                 return render_template(
                     "login.html",
@@ -898,6 +944,11 @@ def login():
         # Wrong username or password: show the form again with an error.
         return render_template("login.html", error="Usuario o contraseña incorrectos.")
 
+    # Already logged in as a staff account with no group: the login page
+    # would only loop (every group page sends them back here), so go to
+    # the one place this login can use.
+    if g.staff and g.user_id is None:
+        return redirect(url_for("backoffice.inicio"))
     return render_template("login.html", error=None)
 
 
@@ -1162,7 +1213,7 @@ def delete_location(location_id):
     return redirect(url_for("locations_page", success="Ubicación eliminada."))
 
 
-def asado_form_context(db):
+def asado_form_context(db, ya_tenia=None):
     """
     The dropdown options + weights (for the live points preview) +
     registered users needed to render templates/_asado_form.html — the
@@ -1170,19 +1221,34 @@ def asado_form_context(db):
     Built in exactly one place so the two routes can never end up
     offering different dropdown options or a different WEIGHTS object
     to their JavaScript.
+
+    The options and weights come from the backoffice's settings
+    (current_puntos()). Dropdowns offer only ACTIVE options - plus, when
+    EDITING, any RETIRED option that asado already has (`ya_tenia`:
+    {variable: names}), so the form can show what's stored and save it
+    unchanged. Those are listed in `opciones_retiradas` for the template
+    to mark "(retirado)". The server enforces the same rule
+    (asado_record._validate()).
     """
+    puntos = current_puntos()
+    ya_tenia = ya_tenia or {}
+
+    def opciones(variable):
+        return [c.nombre for c in puntos.opciones(variable, ya_tenia.get(variable, ()))]
+
     return {
-        "tipo_carne_options": TIPO_CARNE_WEIGHTS.keys(),
-        "coccion_options": COCCION_WEIGHTS.keys(),
-        "superficie_options": SUPERFICIE_WEIGHTS.keys(),
-        "local_options": LOCAL_WEIGHTS.keys(),
-        "rol_options": ROL_WEIGHTS.keys(),
+        "tipo_carne_options": opciones("carne"),
+        "coccion_options": opciones("coccion"),
+        "superficie_options": opciones("superficie"),
+        "local_options": opciones("local"),
+        "rol_options": opciones("rol"),
+        "opciones_retiradas": {c.nombre for c in puntos.categorias if not c.activa},
         "weights": {
-            "tipo_carne": TIPO_CARNE_WEIGHTS,
-            "coccion": COCCION_WEIGHTS,
-            "superficie": SUPERFICIE_WEIGHTS,
-            "local": LOCAL_WEIGHTS,
-            "rol": ROL_WEIGHTS,
+            "tipo_carne": puntos.pesos("carne"),
+            "coccion": puntos.pesos("coccion"),
+            "superficie": puntos.pesos("superficie"),
+            "local": puntos.pesos("local"),
+            "rol": puntos.pesos("rol"),
             "formula": FORMULA,  # the literal formula text, read directly by the JS preview
             "labels": VARIABLE_LABELS,  # human-readable names for the formula's variables
         },
@@ -1205,8 +1271,8 @@ def asado_form_context(db):
         # concern, and skips the None entries since a cut with no
         # region has nothing on the diagram to label.
         "cortes_nombres": {slug: nombre for nombre, slug in CORTES_VACUNO.items() if slug},
-        "categorias_con_despiece": CATEGORIAS_CON_DESPIECE,
-        "iconos_tipo_carne": ICONOS_TIPO_CARNE,
+        "categorias_con_despiece": puntos.categorias_con_despiece,
+        "iconos_tipo_carne": puntos.iconos_tipo_carne,
         # All registered users, for the participant dropdowns —
         # participants must be existing accounts, selected by id, not
         # free-typed names. Ordered/displayed by "name" (the friendly
@@ -1607,8 +1673,16 @@ def index():
         ).fetchall()
     ]
 
+    # The Wrapped banner (issue #39): only while a Wrapped window is open
+    # AND the group has enough asados in it; None otherwise, and the
+    # template then renders nothing at all. See wrapped.banner().
+    wrapped_today, wrapped_simulated = wrapped.effective_today()
+    wrapped_banner = wrapped.banner(db, wrapped.current_window(wrapped_today), wrapped_today)
+
     return render_template(
         "index.html",
+        wrapped_banner=wrapped_banner,
+        wrapped_simulated=wrapped_today.isoformat() if wrapped_simulated else None,
         asados=asados_with_participants,
         registered_users=registered_users,
         available_years=available_years,
@@ -1632,6 +1706,56 @@ def index():
         # ?error= pattern used by config.html and base_asados.html.
         success=request.args.get("success"),
         error=request.args.get("error"),
+        # A neutral notice - neither a success nor an error. Used by
+        # /wrapped outside its window ("El Wrapped vuelve el ...").
+        # Printed through Jinja's autoescaping like the two above.
+        info=request.args.get("info"),
+    )
+
+
+@app.route("/wrapped")
+@login_required
+def wrapped_page():
+    """
+    "Brasa Wrapped" (issue #39): the group's half year (June) or year
+    (December) as full-screen cards, then the logged-in member's own.
+    Everything is CALCULATED in wrapped.py (live, no table); this route
+    only decides whether there's a Wrapped today and renders it.
+
+    Outside the 30-day window there's nothing to show, so it sends the
+    member home with a notice saying when it's back - never an error
+    page. ?s=N opens on card N and ?quieto=1 turns the animations off
+    (for testing and screenshots); neither changes any number.
+    """
+    today, simulated = wrapped.effective_today()
+    window = wrapped.current_window(today)
+    if window is None:
+        message = f"El Wrapped vuelve el {wrapped.fmt_day(wrapped.next_opening(today))}."
+        if simulated:
+            message += f" (Fecha simulada: {today.isoformat()})"
+        return redirect(url_for("index", info=message))
+
+    group = current_group()
+    deck = wrapped.build(get_db(), window, today, g.user_id, g.name, group["slug"], group["name"])
+
+    # ?s= is 1-based and clamped to the cards that exist; anything that
+    # isn't a number just starts at the first card.
+    try:
+        start = int(request.args.get("s", "1"))
+    except ValueError:
+        start = 1
+    start = min(max(start, 1), len(deck["cards"]))
+
+    return render_template(
+        "wrapped.html",
+        window=window,
+        deck=deck,
+        start=start,
+        still=request.args.get("quieto") == "1",
+        # Numbers are formatted by wrapped.py's one function, so the page
+        # and the Boleta image print them identically ("1.234,5").
+        fmt=wrapped.fmt_num,
+        simulated=today.isoformat() if simulated else None,
     )
 
 
@@ -1649,14 +1773,14 @@ def api_points():
     unauthenticated endpoint is a liability regardless. The page that
     uses it is itself behind a login, so requiring one costs nothing.
     The browser sends the current form selections as URL query
-    parameters, and this route calls the EXACT SAME calculate_points()
-    function that saves real data — so the preview can never drift out
+    parameters, and this route calls the EXACT SAME calcular_puntos()
+    (ajustes.py, with the backoffice's current weights) that saves real data — so the preview can never drift out
     of sync, no matter how the formula changes later (new weights, new
     coefficients, or a completely restructured equation).
 
     tipo_carne is read with getlist(), not get() — an asado can have
     more than one Tipo de Carne selected at once (only the
-    highest-weight one actually counts, see calculate_points()).
+    highest-weight one actually counts, see ajustes.Puntos.shared_weights()).
     """
     tipo_carne_list = request.args.getlist("tipo_carne")
     coccion = request.args.get("coccion", "")
@@ -1664,7 +1788,7 @@ def api_points():
     local = request.args.get("local", "")
     rol = request.args.get("rol", "")
 
-    points = calculate_points(tipo_carne_list, coccion, superficie, local, rol)
+    points = current_puntos().calcular_puntos(tipo_carne_list, coccion, superficie, local, rol)
     return jsonify({"points": points})
 
 
@@ -1809,7 +1933,7 @@ def new_asado():
             # ids. read_uploads() CHECKS each one against Cloudinary's
             # signature before create() saves it with the asado.
             data.fotos = fotos.read_uploads(request.form, fotos.load_config(), current_group()["slug"])
-            asado_record.create(db, data, current_actor())
+            asado_record.create(db, data, current_actor(), current_puntos())
         except (asado_record.AsadoInvalid, fotos.FotosInvalid) as e:
             return redirect(url_for("new_asado", error=str(e)))
 
@@ -1934,7 +2058,13 @@ def view_asado(asado_id):
         submit_labels=submit_labels(asado["status"]),
         success=request.args.get("success"),
         error=request.args.get("error"),
-        **asado_form_context(db),
+        # What this asado already has, so a RETIRED option it uses stays
+        # in its dropdown (see asado_form_context()).
+        **asado_form_context(db, ya_tenia={
+            "carne": existing_tipos_carne, "coccion": [asado["coccion"]],
+            "superficie": [asado["superficie"]], "local": [asado["local"]],
+            "rol": [p["rol"] for p in participants],
+        }),
     )
 
 
@@ -1947,7 +2077,7 @@ def edit_asado(asado_id):
     3 deliberately does NOT restrict editing to "your own" entries.
 
     The work itself is asado_record.update(): it re-freezes every weight
-    from config.py's CURRENT values (an edit is a new "freezing
+    from the CURRENT settings (an edit is a new "freezing
     moment"), replaces participants / tipos / cortes WHOLESALE, logs
     exactly which fields changed, and commits — or raises without
     writing anything, so a refused edit leaves the asado as it was.
@@ -1955,7 +2085,7 @@ def edit_asado(asado_id):
     db = get_db()
     try:
         old_status, new_status = asado_record.update(
-            db, asado_id, asado_record.read_form(request.form), current_actor())
+            db, asado_id, asado_record.read_form(request.form), current_actor(), current_puntos())
     except asado_record.AsadoNotFound:
         return "Asado no encontrado.", 404
     except asado_record.AsadoInvalid as e:
@@ -1994,14 +2124,59 @@ def cortes_page():
     legitimate exceptions in this app — /login, /logout, and the
     token-gated CSV export — and this is not a fourth.
 
-    Notably the ONLY page in this app that touches no database at all:
-    everything it shows comes from config.py.
+    Touches no GROUP database: the cuts come from config.py, the meat
+    icons from the backoffice's settings (accounts.db).
     """
     return render_template(
         "cortes.html",
         cortes_options=cortes_alfabeticos(),
         cortes_nombres={slug: nombre for nombre, slug in CORTES_VACUNO.items() if slug},
-        iconos_tipo_carne=ICONOS_TIPO_CARNE,
+        iconos_tipo_carne=current_puntos().iconos_tipo_carne,
+    )
+
+
+@app.route("/herramientas")
+@login_required
+def herramientas_page():
+    """
+    "Herramientas": the navbar's entry point to the group's TOOLS -
+    pages that help plan or look something up, but record nothing.
+    Today that's the Calculadora de Asado. Touches no database: it's a
+    list of links, so a new tool is one more card in herramientas.html.
+    """
+    return render_template("herramientas.html")
+
+
+@app.route("/calculadora")
+@login_required
+def calculadora_page():
+    """
+    "Calculadora de Asado": how much meat (split by type), charcoal,
+    bread, drinks, salad and salt to buy for a group. All the maths and
+    every parameter live in calculadora.py; this route only reads the
+    query string and renders.
+
+    A plain GET form, like Resumen's filters: the result is a URL you
+    can bookmark or send to the group, the back button works, and no
+    JavaScript copy of the maths exists to drift from the Python one.
+
+    Like /cortes it touches no database and saves nothing. Reached from
+    a button on the home page rather than the navbar (a new nav link
+    would mean re-measuring the navbar's breakpoint - see CLAUDE.md).
+    """
+    entrada = calculadora.leer_entrada(request.args)
+    return render_template(
+        "calculadora.html",
+        entrada=entrada,
+        resultado=calculadora.calcular(entrada),
+        carnes=calculadora.CARNES,
+        modalidades=calculadora.MODALIDADES,
+        parrillas=calculadora.PARRILLAS,
+        max_personas=calculadora.MAX_PERSONAS,
+        gramos_por_porcion=calculadora.GRAMOS_POR_PORCION,   # for the "Cómo se calcula" line
+        factor_persona=calculadora.FACTOR_PERSONA,
+        fmt_kg=calculadora.fmt_kg,
+        fmt_num=calculadora.fmt_num,
     )
 
 

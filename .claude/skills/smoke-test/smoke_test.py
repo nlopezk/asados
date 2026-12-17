@@ -196,6 +196,47 @@ def import_app(tmp):
     return app_module
 
 
+def settings_as_config():
+    """
+    The scoring settings of the site under test, shaped like config.py
+    USED to be (TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, ..., calculate_points).
+
+    Until the backoffice (Dec 2026) the weights were dictionaries in
+    config.py and these checks read them from there. They now live in
+    accounts.db (ajustes.py), so every check reads them from the
+    THROWAWAY site's accounts.db instead - which also means the checks
+    test whatever the settings say, not a copy typed into this file.
+    `.puntos` is the ajustes.Puntos snapshot itself, for the calls that
+    need it (asado_record.create/update). Read from whatever accounts.db
+    app.py is currently pointed at (the temp one; see import_app()).
+    """
+    import types
+    import ajustes
+    import config
+    from accounts import connect_existing
+    conn = connect_existing(sys.modules["app"].ACCOUNTS_DATABASE)
+    try:
+        puntos = ajustes.cargar_puntos(conn)
+    finally:
+        conn.close()
+
+    def activos(variable):
+        return {c.nombre: c.peso for c in puntos.de(variable, incluir_retiradas=False)}
+
+    return types.SimpleNamespace(
+        puntos=puntos,
+        TIPO_CARNE_WEIGHTS=activos("carne"),
+        COCCION_WEIGHTS=activos("coccion"),
+        SUPERFICIE_WEIGHTS=activos("superficie"),
+        LOCAL_WEIGHTS=activos("local"),
+        ROL_WEIGHTS=activos("rol"),
+        CATEGORIAS_CON_DESPIECE=puntos.categorias_con_despiece,
+        CORTES_VACUNO=config.CORTES_VACUNO,
+        calculate_points=puntos.calcular_puntos,
+        get_shared_weights=puntos.shared_weights,
+    )
+
+
 # ---------------------------------------------------------------------
 # SMALL HTTP HELPERS
 # ---------------------------------------------------------------------
@@ -239,6 +280,25 @@ def url_for_rule(flask_app, rule, samples):
         return url_for(rule.endpoint, **args)
 
 
+@contextlib.contextmanager
+def wrapped_today(iso_date):
+    """Pretend today is `iso_date` for the Wrapped only (issue #39), by
+    replacing wrapped.effective_today() for the duration - fixed in code,
+    NOT through the WRAPPED_HOY environment switch (that one is tested on
+    its own, with made-up environments, in section 17). The rest of the
+    app keeps the real date. Works across threads, so it also covers the
+    --browser server."""
+    import datetime as dt
+    import wrapped
+    original = wrapped.effective_today
+    fixed = dt.date.fromisoformat(iso_date)
+    wrapped.effective_today = lambda environ=None: (fixed, False)
+    try:
+        yield
+    finally:
+        wrapped.effective_today = original
+
+
 def is_login_redirect(resp):
     return resp.status_code == 302 and urlparse(resp.headers.get("Location", "")).path == "/login"
 
@@ -253,7 +313,7 @@ def group_db(tmp, slug):
 # THE FUNCTIONAL CHECKS
 # ---------------------------------------------------------------------
 def run_functional(app_module, tmp, ids):
-    import config
+    config = settings_as_config()
     flask_app = app_module.app
     rules = [r for r in flask_app.url_map.iter_rules()]
 
@@ -275,6 +335,12 @@ def run_functional(app_module, tmp, ids):
             # WITH a valid CSRF token, so this tests the login check,
             # not the CSRF check (that one has its own test below).
             resp = anon.post(url, data={"csrf_token": token})
+        if rule.endpoint.startswith("backoffice."):
+            # The backoffice doesn't send anyone to the login page: for
+            # anyone who isn't staff its addresses simply don't exist.
+            check(f"anonymous {sorted(rule.methods - {'HEAD', 'OPTIONS'})[0]} {rule.rule} -> 404 (staff only)",
+                  resp.status_code == 404, f"got {resp.status_code} - missing @staff_required?")
+            continue
         check(f"anonymous {sorted(rule.methods - {'HEAD', 'OPTIONS'})[0]} {rule.rule} -> login page",
               is_login_redirect(resp), f"got {resp.status_code} - missing @login_required/@admin_required?")
     resp = anon.get("/export/base-asados.csv")
@@ -388,11 +454,21 @@ def run_functional(app_module, tmp, ids):
     for rule in sorted(rules, key=lambda r: r.rule):
         if "GET" not in rule.methods or rule.endpoint in PUBLIC_ENDPOINTS:
             continue
+        if rule.endpoint.startswith("backoffice."):
+            continue  # staff-only: rendered by section 16 once admin_a is made staff
         url = url_for_rule(flask_app, rule, samples)
         if url is None:
             note(f"{rule.rule}", f"no sample for {sorted(rule.arguments)} - add one to this script")
             continue
-        resp = admin.get(url)
+        if rule.endpoint == "wrapped_page":
+            # /wrapped only renders inside its 30-day window (the rest of
+            # the year it redirects home - tested in section 17). Render
+            # it here on a date that's inside one, via the same
+            # WRAPPED_HOY switch a developer uses.
+            with wrapped_today("2026-12-28"):
+                resp = admin.get(url)
+        else:
+            resp = admin.get(url)
         check(f"GET {url} -> 200", resp.status_code == 200, f"got {resp.status_code}")
     csv_text = admin.get("/base-asados/csv").get_data(as_text=True)
     check("Base de Asados CSV contains the asado", "Smoke Test Asado" in csv_text)
@@ -448,7 +524,7 @@ def run_record_module(app_module, tmp, ids):
     saved, so its rules are tested here at its own interface - the
     same calls the routes and the seed script make."""
     import sqlite3
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -486,7 +562,7 @@ def run_record_module(app_module, tmp, ids):
         return {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                 for t in ("asados", "activity_log", "locations") + ar.CHILD_TABLES}
 
-    asado_id = ar.create(db, good(), actor)
+    asado_id = ar.create(db, good(), actor, config.puntos)
     p = {r["user_id"]: r["points"] for r in db.execute("SELECT * FROM participations WHERE asado_id = ?", (asado_id,))}
     check("create(): blank row skipped, both members saved", set(p) == {ids["admin_a"], ids["normal_a"]}, str(p))
     check("create(): points == config.calculate_points()",
@@ -507,7 +583,7 @@ def run_record_module(app_module, tmp, ids):
     for label, data in refused:
         before = counts()
         try:
-            ar.create(db, data, actor)
+            ar.create(db, data, actor, config.puntos)
             ok, why = False, "was accepted"
         except ar.AsadoInvalid as e:
             ok, why = counts() == before, f"refused ({e}) but rows changed"
@@ -515,20 +591,20 @@ def run_record_module(app_module, tmp, ids):
     check("a cut on a non-beef asado is DROPPED, not refused",
           not db.execute("SELECT 1 FROM asado_cortes WHERE asado_id = ?",
                          (ar.create(db, good(tipos_carne=[next(t for t in config.TIPO_CARNE_WEIGHTS if t != beef)],
-                                             cortes=["Corte Inventado"]), actor),)).fetchone())
+                                             cortes=["Corte Inventado"]), actor, config.puntos),)).fetchone())
 
     # update(): replaces wholesale, refuses cleanly, 404s.
-    ar.update(db, asado_id, good(nombre="Directo editado", participants=[(ids["normal_a"], roles[0])]), actor)
+    ar.update(db, asado_id, good(nombre="Directo editado", participants=[(ids["normal_a"], roles[0])]), actor, config.puntos)
     rows = db.execute("SELECT user_id, rol FROM participations WHERE asado_id = ?", (asado_id,)).fetchall()
     check("update(): participants replaced wholesale", [tuple(r) for r in rows] == [(ids["normal_a"], roles[0])], str([tuple(r) for r in rows]))
     before = counts()
     try:
-        ar.update(db, asado_id, good(nombre=""), actor)
+        ar.update(db, asado_id, good(nombre=""), actor, config.puntos)
         check("update() refuses invalid data", False, "was accepted")
     except ar.AsadoInvalid:
         still = db.execute("SELECT nombre FROM asados WHERE id = ?", (asado_id,)).fetchone()["nombre"]
         check("update() refuses invalid data, asado left as it was", counts() == before and still == "Directo editado", still)
-    for fn, label in ((lambda: ar.update(db, 99999, good(), actor), "update"), (lambda: ar.delete(db, 99999, actor), "delete")):
+    for fn, label in ((lambda: ar.update(db, 99999, good(), actor, config.puntos), "update"), (lambda: ar.delete(db, 99999, actor), "delete")):
         try:
             fn()
             check(f"{label}() of a missing asado raises AsadoNotFound", False, "no error")
@@ -572,7 +648,7 @@ def run_planned(app_module, tmp, ids):
     are added up. Tested at the module (the rule itself), then over HTTP
     (what every page shows, and confirming), then the migration."""
     import datetime as dt
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -610,24 +686,24 @@ def run_planned(app_module, tmp, ids):
     def status(asado_id):
         return db.execute("SELECT status FROM asados WHERE id = ?", (asado_id,)).fetchone()["status"]
 
-    a_past = ar.create(db, data(past), actor)
-    a_today = ar.create(db, data(today), actor)
-    a_future = ar.create(db, data(future), actor)
+    a_past = ar.create(db, data(past), actor, config.puntos)
+    a_today = ar.create(db, data(today), actor, config.puntos)
+    a_future = ar.create(db, data(future), actor, config.puntos)
     check("create() dated in the past -> confirmado", status(a_past) == ar.CONFIRMADO)
     check("create() dated today -> confirmado", status(a_today) == ar.CONFIRMADO)
     check("create() dated in the future -> planificado", status(a_future) == ar.PLANIFICADO)
     check("update() of a planned asado, date still ahead -> stays planificado",
-          ar.update(db, a_future, data(future, nombre="Plan movido"), actor) == (ar.PLANIFICADO, ar.PLANIFICADO)
+          ar.update(db, a_future, data(future, nombre="Plan movido"), actor, config.puntos) == (ar.PLANIFICADO, ar.PLANIFICADO)
           and status(a_future) == ar.PLANIFICADO)
     check("update() of a confirmed asado to a FUTURE date -> planificado again",
-          ar.update(db, a_past, data(future), actor) == (ar.CONFIRMADO, ar.PLANIFICADO)
+          ar.update(db, a_past, data(future), actor, config.puntos) == (ar.CONFIRMADO, ar.PLANIFICADO)
           and status(a_past) == ar.PLANIFICADO)
     # Time passes: the planned asado's date is now behind us. Simulated
     # by moving the stored date back (as if the calendar had moved on).
     db.execute("UPDATE asados SET date = ? WHERE id = ?", (iso(past), a_future))
     db.commit()
     check("update() of a planned asado whose date has come -> CONFIRMS it",
-          ar.update(db, a_future, data(past), actor) == (ar.PLANIFICADO, ar.CONFIRMADO)
+          ar.update(db, a_future, data(past), actor, config.puntos) == (ar.PLANIFICADO, ar.CONFIRMADO)
           and status(a_future) == ar.CONFIRMADO)
     est = db.execute("""SELECT c.old_value, c.new_value FROM activity_log_changes c
                         JOIN activity_log l ON l.id = c.log_id
@@ -791,7 +867,7 @@ def run_calendar(app_module, tmp, ids):
     asado on that day, and the month and the list's filters carrying
     each other along."""
     import datetime as dt
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -813,7 +889,7 @@ def run_calendar(app_module, tmp, ids):
         return ar.create(db, ar.AsadoInput(
             date=day, nombre=nombre, tipos_carne=[beef],
             coccion=list(config.COCCION_WEIGHTS)[0], superficie=list(config.SUPERFICIE_WEIGHTS)[0],
-            local=list(config.LOCAL_WEIGHTS)[0], participants=[(ids["admin_a"], roles[0])]), actor)
+            local=list(config.LOCAL_WEIGHTS)[0], participants=[(ids["admin_a"], roles[0])]), actor, config.puntos)
 
     in_jan = mk("Cal Enero Quince", "2026-01-15")
     in_dec = mk("Cal Fin De Anio", "2025-12-31")   # shown in January's first row, dimmed
@@ -934,7 +1010,7 @@ def run_calendar(app_module, tmp, ids):
 # activity log, and that an edit never touches photos.
 # ---------------------------------------------------------------------
 def run_fotos(app_module, tmp, ids):
-    import config
+    config = settings_as_config()
     import fotos
     import asado_record as ar
     section("14. photos (issue #28)")
@@ -1112,9 +1188,838 @@ def run_fotos(app_module, tmp, ids):
 
 
 # ---------------------------------------------------------------------
+# 17. Brasa Wrapped (issue #39)
+# ---------------------------------------------------------------------
+# Numbered 17: 15 is the Calculadora and 16 the Backoffice, both merged
+# before this. (The Perfil PR, #38, will need its own next number.)
+#
+# Its own group ("grupo-w") with made-up members and a made-up year
+# (2025), so every expected number below can be worked out by hand.
+# "Today" is FIXED in code with wrapped_today() - never the real date.
+WRAPPED_FIXTURE = {}
+
+# The display name used to plant markup: if it ever runs, the browser
+# sets window.__xss (checked in the --browser part).
+WRAPPED_XSS_NAME = '<img src=x onerror="window.__xss=1">Equis'
+
+
+def build_wrapped_group(tmp):
+    """grupo-w: Admin W, Tito, Don Pato, a member with markup in their
+    name, and one who never came to anything. Four confirmed asados in
+    2025, one saved place, one unsaved address, one photo."""
+    config = settings_as_config()   # the weights live in accounts.db since 3.3.0
+    import manage_groups
+    import asado_record as ar
+    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from werkzeug.security import generate_password_hash
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.create("grupo-w", "Grupo W", "admin_w", "pw-w", "Admin W")
+    accounts_db = connect_existing("accounts.db")
+    group = find_group_by_slug(accounts_db, "grupo-w")
+    db = connect_existing(group_db_path("grupo-w"))
+    members = {"W": db.execute("SELECT id FROM users WHERE username = 'admin_w'").fetchone()["id"]}
+    for key, username, name in (("T", "tito_w", "Tito"), ("P", "pato_w", "Don Pato"),
+                                ("X", "xss_w", WRAPPED_XSS_NAME), ("L", "lejos_w", "Sin Asados")):
+        _, members[key] = create_member_account(accounts_db, db, group["id"], username,
+                                                 generate_password_hash("pw-w"), name, "normal")
+    accounts_db.close()
+
+    beef = config.CATEGORIAS_CON_DESPIECE[0]
+    cut_a, cut_b = sorted(config.CORTES_VACUNO)[:2]
+    coccion, superficie, local = (list(config.COCCION_WEIGHTS)[0], list(config.SUPERFICIE_WEIGHTS)[0],
+                                  list(config.LOCAL_WEIGHTS)[0])
+    saved_address = "Avenida Inventada 100, Ciudad Ficticia"
+    unsaved_address = "Calle Secreta 742, Pueblo Imaginario"
+    db.execute("INSERT INTO locations (name, address, latitude, longitude, created_by, created_at) "
+               "VALUES (?, ?, -33.0, -70.0, ?, '2025-01-01 10:00:00')",
+               ("Quincho Inventado", saved_address, members["W"]))
+    db.commit()
+    actor = ar.Actor(user_id=members["W"], name="Admin W")
+
+    def mk(day, nombre, people, kg, location, cortes, participants):
+        return ar.create(db, ar.AsadoInput(
+            date=day, nombre=nombre, tipos_carne=[beef], coccion=coccion, superficie=superficie, local=local,
+            location=location, people=people, total_weight=kg, cortes=cortes,
+            participants=[(members[k], rol) for k, rol in participants]), actor, config.puntos)
+
+    # Three Saturdays in a row in March (a 3-week streak, March the top
+    # month), then one in July. #3 is the biggest, at an UNSAVED address.
+    a1 = mk("2025-03-01", "Primer Fuego", 10, 5, saved_address, [cut_a], [("W", "Asador"), ("T", "Comensal")])
+    mk("2025-03-08", "Segundo Fuego", 8, 4, saved_address, [cut_a, cut_b], [("P", "Asador"), ("W", "Comensal")])
+    mk("2025-03-15", "El Gran Asado", 20, 9, unsaved_address, [],
+       [("T", "Asador"), ("P", "Comensal"), ("X", "Comensal")])
+    mk("2025-07-05", "Invierno", 6, 3, "", [], [("W", "Asador"), ("T", "Co-parrillero")])
+    db.execute("INSERT INTO asado_fotos (asado_id, public_id, added_by, added_at) VALUES (?, ?, ?, ?)",
+               (a1, "brasa/dev/grupo-w/foto1", members["T"], "2025-03-02 12:00:00"))
+    db.commit()
+    db.close()
+    WRAPPED_FIXTURE.update(members=members, cut_a=cut_a, cut_b=cut_b,
+                           saved_address=saved_address, unsaved_address=unsaved_address)
+
+
+def run_wrapped(app_module, tmp, ids):
+    import datetime as dt
+    import json as _json
+    import flask
+    import wrapped
+    from accounts import connect_existing, group_db_path
+
+    section("17. Brasa Wrapped (issue #39)")
+    D = dt.date
+
+    # --- the window: 30 days, opening 7 days before the period ends ---
+    def kind(d):
+        w = wrapped.current_window(d)
+        return None if w is None else (w.kind, w.year)
+    for day, expected in ((D(2026, 6, 22), None), (D(2026, 6, 23), ("semestral", 2026)),
+                          (D(2026, 7, 22), ("semestral", 2026)), (D(2026, 7, 23), None),
+                          (D(2026, 12, 23), None), (D(2026, 12, 24), ("anual", 2026)),
+                          (D(2027, 1, 22), ("anual", 2026)), (D(2027, 1, 23), None)):
+        check(f"window on {day}: {expected or 'closed'}", kind(day) == expected, str(kind(day)))
+    w28 = wrapped.current_window(D(2028, 12, 24))
+    check("windows are calculated, not hard-coded (2028, a leap year: 24 Dec - 22 Jan)",
+          w28 and (w28.opens, w28.closes) == (D(2028, 12, 24), D(2029, 1, 22)))
+    check("next_opening(16 Dec) is 24 Dec", wrapped.next_opening(D(2026, 12, 16)) == D(2026, 12, 24))
+    check("next_opening(23 Jan) is 23 Jun", wrapped.next_opening(D(2027, 1, 23)) == D(2027, 6, 23))
+    w = wrapped.current_window(D(2026, 12, 26))
+    check("in the first 7 days the range is '1 ene – hoy'; after, the whole period",
+          wrapped.range_text(w, D(2026, 12, 26)) == "1 ene 2026 – hoy"
+          and wrapped.range_text(w, D(2027, 1, 5)) == "1 ene – 31 dic 2026"
+          and w.range_end(D(2026, 12, 26)) == D(2026, 12, 26) and w.range_end(D(2027, 1, 5)) == D(2026, 12, 31))
+
+    # --- WRAPPED_HOY: a PC-only preview switch ---
+    real = wrapped.asado_record.today()
+    check("WRAPPED_HOY simulates the date on a PC, and says it's simulated",
+          wrapped.effective_today({"WRAPPED_HOY": "2026-12-28"}) == (D(2026, 12, 28), True))
+    check("WRAPPED_HOY is IGNORED on PythonAnywhere",
+          wrapped.effective_today({"WRAPPED_HOY": "2026-12-28", "PYTHONANYWHERE_DOMAIN": "x"}) == (real, False))
+    check("a WRAPPED_HOY that isn't a date is ignored", wrapped.effective_today({"WRAPPED_HOY": "mañana"}) == (real, False))
+    check("without WRAPPED_HOY, today is the group's (Chile) date", wrapped.effective_today({}) == (real, False))
+
+    # --- small rules ---
+    check("competition ranks: ties share a place (1, 2, 2, 4)", wrapped.competition_ranks([10, 8, 8, 5]) == [1, 2, 2, 4])
+    check("ties compare at 2 decimals (33.0 vs 32.9999999 is a tie)",
+          wrapped.competition_ranks([33.0, 32.9999999]) == [1, 1])
+    fake = [{"user_id": 1, "name": "Beto", "points": 5}, {"user_id": 2, "name": "Ana", "points": 5},
+            {"user_id": 3, "name": "Caro", "points": 2}]
+    r = wrapped.ranking(fake)
+    check("a tie for first: both rank 1, listed by name, the next is 3rd",
+          [(e["name"], e["rank"]) for e in r] == [("Ana", 1), ("Beto", 1), ("Caro", 3)])
+    pod = wrapped.card_podio(r)
+    check("the podium card names EVERY leader on a tie ('Ana y Beto') and both get the 1st medal",
+          pod["leader_names"] == "Ana y Beto" and pod["tied"] and [e["medal"] for e in pod["podium"]] == [1, 1, 3])
+    check("a long tie is named up to 3, then 'y N más' (never a ten-line title)",
+          wrapped.join_names("ABCDEFGHIJ") == "A, B, C y 7 más" and wrapped.join_names("AB") == "A y B")
+    # Yunta by MEMBER ID: two different members both called "Tito" were at
+    # one asado each with W, Ana at two. Counted by name, the two Titos
+    # would pool into "Tito: 2" and tie with Ana; by id, Ana wins alone.
+    def part(asado_id, uid, name):
+        return {"asado_id": asado_id, "user_id": uid, "rol": "Comensal", "points": 1.0, "name": name}
+    same_name = wrapped.Period(
+        asados=[{"id": i, "date": D(2025, 3, i), "nombre": f"A{i}", "people": 2,
+                 "total_weight": 1.0, "location": None} for i in (1, 2, 3, 4)],
+        participations=[part(1, 1, "W"), part(1, 2, "Tito"),
+                        part(2, 1, "W"), part(2, 3, "Tito"),
+                        part(3, 1, "W"), part(3, 4, "Ana"),
+                        part(4, 1, "W"), part(4, 4, "Ana")],
+        cortes={}, tipos={}, fotos=[], place_names={})
+    tu = wrapped.card_tu_ano(None, same_name, wrapped.ranking(same_name.participations), 1, "W")
+    check("yunta is counted by member id: two members named 'Tito' don't pool (Ana, 2 asados)",
+          tu["yunta"] == "Ana" and tu["together"] == 2, f"got {tu['yunta']!r}, {tu['together']}")
+    check("fmt_num writes Chilean numbers (1.234,5)", wrapped.fmt_num(1234.5, 1) == "1.234,5" and wrapped.fmt_num(42) == "42")
+    check("week streak: Saturday + next Sunday are ONE week; a gap breaks the run",
+          wrapped.longest_week_streak([D(2025, 3, 1), D(2025, 3, 2), D(2025, 3, 8), D(2025, 3, 22)])[0] == 2)
+
+    # --- the deck, on grupo-w with today fixed at 28 Dec 2025 ---
+    build_wrapped_group(tmp)
+    m = WRAPPED_FIXTURE["members"]
+    db = connect_existing(group_db_path("grupo-w"))
+    today = D(2025, 12, 28)
+    win = wrapped.current_window(today)
+
+    def deck(member="W"):
+        name = db.execute("SELECT name FROM users WHERE id = ?", (m[member],)).fetchone()["name"]
+        return wrapped.build(db, win, today, m[member], name, "grupo-w", "Grupo W")
+
+    dw = deck()
+    ids_w = [c["id"] for c in dw["cards"]]
+    check("the full deck, in order", ids_w == ["portada", "numeros", "podio", "corte", "mes", "racha", "lugar",
+                                              "transicion", "tu_ano", "boleta"], str(ids_w))
+    cards = {c["id"]: c["data"] for c in dw["cards"]}
+    n = cards["numeros"]
+    check("numbers: 4 asados, 21 kg, 44 platos, one photo",
+          (n["count"], n["kg"], n["platos"], n["fotos"]) == (4, 21, 44, 1), str(n))
+    check("'un asado cada X días' = days so far / asados, one decimal (362/4 = 90,5)", n["every_days"] == 90.5)
+    check("corte del año: the cut in the most asados", cards["corte"]["names"] == WRAPPED_FIXTURE["cut_a"]
+          and cards["corte"]["kind"] == "corte" and cards["corte"]["count"] == 2)
+    check("mes: March, 3 asados, 12 bars for the year", cards["mes"]["names"] == "Marzo"
+          and cards["mes"]["count"] == 3 and len(cards["mes"]["bars"]) == 12)
+    check("racha: 3 weeks in a row; record = the most people (El Gran Asado, 20)",
+          cards["racha"]["weeks"] == 3 and cards["racha"]["record"]["nombre"] == "El Gran Asado"
+          and cards["racha"]["record"]["people"] == 20)
+    check("lugar: only the SAVED place, by its name", cards["lugar"]["list"] == [{"name": "Quincho Inventado", "count": 2}])
+
+    # Ranking = Resumen for the same period (captured from the template).
+    captured = []
+    flask.template_rendered.connect(lambda sender, template, context, **kw: captured.append(context)
+                                    if template.name == "resumen.html" else None, weak=False)
+    client = app_module.app.test_client()
+    login(client, "admin_w", "pw-w")
+    client.get("/resumen?year=2025")
+    resumen_points = {row["name"]: round(row["total_points"], 2) for row in captured[-1]["rows"]}
+    period = wrapped.load_period(db, win.start, win.range_end(today))
+    wrapped_points = {e["name"]: e["points"] for e in wrapped.ranking(period.participations)}
+    check("the Wrapped's ranking has the same points as Resumen filtered to 2025", resumen_points == wrapped_points,
+          f"{resumen_points} vs {wrapped_points}")
+    client.get("/resumen?year=2025&semester=1")
+    sem = wrapped.load_period(db, D(2025, 1, 1), D(2025, 6, 30))
+    check("...and as Resumen filtered to the 1st semester",
+          {r["name"]: round(r["total_points"], 2) for r in captured[-1]["rows"]}
+          == {e["name"]: e["points"] for e in wrapped.ranking(sem.participations)})
+
+    # A PLANNED asado in the period changes nothing.
+    before = _json.dumps(dw, sort_keys=True, default=str)
+    import asado_record as ar
+    config = settings_as_config()
+    planned = ar.create(db, ar.AsadoInput(
+        date="2025-12-20", nombre="Plan Gigante", tipos_carne=[config.CATEGORIAS_CON_DESPIECE[0]],
+        coccion=list(config.COCCION_WEIGHTS)[0], superficie=list(config.SUPERFICIE_WEIGHTS)[0],
+        local=list(config.LOCAL_WEIGHTS)[0], people=500, total_weight=300,
+        location=WRAPPED_FIXTURE["saved_address"], participants=[(m["L"], "Asador")]),
+        ar.Actor(user_id=m["W"], name="Admin W"), config.puntos)
+    db.execute("UPDATE asados SET status = ? WHERE id = ?", (ar.PLANIFICADO, planned))
+    db.commit()
+    check("a PLANNED asado in the period doesn't change a single number", _json.dumps(deck(), sort_keys=True, default=str) == before)
+    check("...and its only participant still gets the 'no te tocó' card",
+          [c["id"] for c in deck("L")["cards"]][-1] == "sin_parrilla" and deck("L")["boleta"] is None)
+
+    # The personal cards.
+    tu = {c["id"]: c["data"] for c in deck("T")["cards"]}["tu_ano"]
+    check("Tito's place counts only his asados at SAVED places (1 at Quincho Inventado)",
+          (tu["place"], tu["place_count"]) == ("Quincho Inventado", 1), str((tu["place"], tu["place_count"])))
+    check("Tito's yunta is Admin W (2 asados together)", (tu["yunta"], tu["together"]) == ("Admin W", 2))
+    xs = {c["id"]: c["data"] for c in deck("X")["cards"]}["tu_ano"]
+    check("a member whose asados were all at unsaved places gets no 'Tu lugar' row", xs["place"] is None)
+    pato = {c["id"]: c["data"] for c in deck("P")["cards"]}["tu_ano"]
+    leader = wrapped.ranking(period.participations)[0]
+    check("not first: the sentence names the leader and the gap",
+          pato["rank"] > 1 and pato["leaders"] == leader["name"] and pato["gap"])
+    bol = dw["boleta"]
+    check("the Boleta: 3 asados, 2 as asador, 12,0 kg, a stable 'YYYY-NNNN' code",
+          bol["rows"][0][1] == "3" and bol["rows"][1][1] == "2" and bol["rows"][2][1] == "12,0"
+          and re.fullmatch(r"2025-\d{4}", bol["code"]) and bol["code"] == deck()["boleta"]["code"], str(bol))
+    check("the downloaded image's name", bol["filename"] == "brasa-wrapped-2025.png")
+
+    # --- over HTTP ---
+    anon = app_module.app.test_client()
+    check("/wrapped needs a login", is_login_redirect(anon.get("/wrapped")))
+    with wrapped_today("2025-11-01"):
+        r = client.get("/wrapped")
+        home = client.get(r.headers.get("Location", "/")).get_data(as_text=True)
+    check("outside the window /wrapped sends you home (302), never an error",
+          r.status_code == 302 and urlparse(r.headers["Location"]).path == "/")
+    check("...with 'El Wrapped vuelve el 24 de diciembre'", "El Wrapped vuelve el 24 de diciembre" in home)
+    check("...and no banner on the home page outside the window", "wrapped-banner" not in home)
+
+    with wrapped_today("2025-12-28"):
+        html = client.get("/wrapped").get_data(as_text=True)
+        home = client.get("/").get_data(as_text=True)
+        s5 = client.get("/wrapped?s=5&quieto=1").get_data(as_text=True)
+        s_bad = client.get("/wrapped?s=abc").get_data(as_text=True)
+        s_big = client.get("/wrapped?s=999").get_data(as_text=True)
+    check("/wrapped renders 10 cards and says '1 de 10'",
+          html.count('class="wrapped-card ') == 10 and "1 de 10" in html)
+    version = app_module.VERSION
+    check("/wrapped loads static/wrapped.css with the same ?v= cache busting as style.css",
+          f"/static/wrapped.css?v={version}" in html and f"/static/style.css?v={version}" in html)
+    check("...and no other page does (the home page doesn't download it)", "wrapped.css" not in home)
+    check("...and it's served", client.get("/static/wrapped.css").status_code == 200)
+    all_css = "".join(f.read_text(encoding="utf-8") for f in (REPO_ROOT / "static").glob("*.css"))
+    check("the Wrapped uses BRAND.md's type scale (no --text-display tokens of its own)",
+          "--text-display" not in all_css)
+    check("the home banner shows inside the window, with the count and the closing date",
+          "wrapped-banner" in home and "4 asados, un podio" in home and "22 de enero" in home)
+    check("?s=5 starts on card 5 and ?quieto=1 turns animation off",
+          'data-start="5"' in s5 and 'data-still="1"' in s5)
+    check("?s= that isn't a number starts at 1; too big is clamped to the last card",
+          'data-start="1"' in s_bad and 'data-start="10"' in s_big)
+    for address in (WRAPPED_FIXTURE["saved_address"], WRAPPED_FIXTURE["unsaved_address"]):
+        check(f"no address on the Wrapped page ({address[:16]}...)", address not in html)
+    check("the place appears by its saved NAME", "Quincho Inventado" in html)
+    check("the Boleta's data is on the page as JSON (|tojson), for the canvas",
+          'id="wrapped-boleta-data"' in html and bol["code"] in html)
+
+    # A card with no data disappears, and the counter adjusts by itself.
+    db.execute("UPDATE locations SET address = 'Otra Calle 1'")
+    db.commit()
+    with wrapped_today("2025-12-28"):
+        html9 = client.get("/wrapped").get_data(as_text=True)
+    check("no saved place used -> no 'Lugar' card, and the deck says '1 de 9'",
+          'data-card="lugar"' not in html9 and html9.count('class="wrapped-card ') == 9 and "1 de 9" in html9
+          and html9.count('class="wrapped-seg"') == 9)
+    db.execute("UPDATE locations SET address = ?", (WRAPPED_FIXTURE["saved_address"],))
+    db.commit()
+
+    # Markup in a display name is printed as text.
+    xc = app_module.app.test_client()
+    login(xc, "xss_w", "pw-w")
+    with wrapped_today("2025-12-28"):
+        xhtml = xc.get("/wrapped").get_data(as_text=True)
+    check("a display name with markup is escaped on /wrapped (never raw HTML)",
+          WRAPPED_XSS_NAME not in xhtml and "&lt;img" in xhtml)
+
+    # Too few asados: the semester window of 2026 has none.
+    with wrapped_today("2026-06-25"):
+        few = client.get("/wrapped").get_data(as_text=True)
+        home_few = client.get("/").get_data(as_text=True)
+    check("fewer than 3 asados: one 'Todavía faltan asados' card",
+          "Todavía faltan asados" in few and few.count('class="wrapped-card ') == 1 and "1 de 1" in few)
+    check("...and no banner on the home page", "wrapped-banner" not in home_few)
+    db.close()
+
+
+def run_wrapped_browser(app_module, tmp):
+    """The parts only a real browser can check: "reduce motion" shows the
+    final state at once, the Boleta really becomes a 1080x1920 PNG, card
+    2 and 9 fit at 320 and 375px, and a display name
+    with markup never runs as script. Screenshots of every card at 375px
+    and 1280px go into the screenshots folder, for a human look."""
+    section("17b. Brasa Wrapped in a browser")
+    if not WRAPPED_FIXTURE:
+        note("skipped: section 17 didn't build grupo-w")
+        return
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        note("playwright not installed")
+        return
+    from werkzeug.serving import make_server
+
+    server = make_server("127.0.0.1", 0, app_module.app, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    shots = Path(tempfile.mkdtemp(prefix="asados-smoke-wrapped-"))
+
+    def login_page(page, username):
+        page.goto(base + "/login")
+        page.fill('input[name="username"]', username)
+        page.fill('input[name="password"]', "pw-w")
+        page.click('button[type="submit"], input[type="submit"]')
+        page.wait_for_load_state("networkidle")
+
+    try:
+        with wrapped_today("2025-12-28"), sync_playwright() as p:
+            try:
+                browser = p.chromium.launch()
+            except Exception as e:
+                note("chromium not installed for Playwright", str(e).splitlines()[0])
+                return
+
+            # 1. "Reduce motion": final values the moment the card shows.
+            ctx = browser.new_context(reduced_motion="reduce", viewport={"width": 375, "height": 740})
+            page = ctx.new_page()
+            login_page(page, "admin_w")
+            page.goto(base + "/wrapped?s=2")
+            nums = page.evaluate("[...document.querySelectorAll('.wrapped-card.is-active [data-count-to]')]"
+                                 ".map(e => e.textContent.trim())")
+            opacity = page.evaluate("Math.min(...[...document.querySelectorAll('.wrapped-card.is-active [data-at]')]"
+                                    ".map(e => +getComputedStyle(e).opacity))")
+            check("reduce motion: card 2's numbers are final at once (4, 21, 44)", nums == ["4", "21", "44"], str(nums))
+            check("reduce motion: nothing is half-faded at load", opacity == 1, str(opacity))
+
+            # 2. The Boleta as a PNG, 1080x1920.
+            page.goto(base + "/wrapped?s=10&quieto=1", wait_until="networkidle")
+            size = page.evaluate("brasaWrapped.boletaPng().then(b => createImageBitmap(b)).then(i => [i.width, i.height])")
+            check("the Boleta becomes a 1080x1920 PNG", size == [1080, 1920], str(size))
+            png = page.evaluate("brasaWrapped.boletaPng().then(b => b.type)")
+            check("...of type image/png", png == "image/png", str(png))
+            # Saved next to the screenshots, to look at with your own eyes.
+            import base64
+            data_url = page.evaluate("brasaWrapped.boletaPng().then(b => new Promise(ok => {"
+                                     " const r = new FileReader(); r.onload = () => ok(r.result); r.readAsDataURL(b); }))")
+            (shots / "wrapped-boleta.png").write_bytes(base64.b64decode(data_url.split(",", 1)[1]))
+
+            # 3. Navigation: a tap on the right advances, on the left goes back.
+            page.goto(base + "/wrapped?s=1&quieto=1", wait_until="networkidle")
+            page.mouse.click(300, 400)
+            after_next = page.inner_text("#wrapped-counter")
+            page.mouse.click(40, 400)
+            after_prev = page.inner_text("#wrapped-counter")
+            page.keyboard.press("ArrowRight")
+            after_key = page.inner_text("#wrapped-counter")
+            check("tap right = next, tap left = back, arrow key = next",
+                  (after_next, after_prev, after_key) == ("2 de 10", "1 de 10", "2 de 10"),
+                  str((after_next, after_prev, after_key)))
+            ctx.close()
+
+            # 4. Cards 2 (the big numbers) and 9 (your year) at 320 and
+            #    375px, the two sizes the big --text-3xl figures have to
+            #    fit: nothing sticks out sideways or below the card, and a
+            #    screenshot of each for a human look.
+            for width, height in ((320, 640), (375, 740)):
+                ctx = browser.new_context(viewport={"width": width, "height": height})
+                page = ctx.new_page()
+                login_page(page, "admin_w")
+                for i in (2, 9):
+                    page.goto(base + f"/wrapped?s={i}&quieto=1", wait_until="networkidle")
+                    side, below = page.evaluate("""() => {
+                        const card = document.querySelector('.wrapped-card.is-active');
+                        const box = card.getBoundingClientRect();
+                        let side = 0, below = 0;
+                        card.querySelectorAll('*').forEach(e => {
+                            const r = e.getBoundingClientRect();
+                            if (!r.width && !r.height) return;
+                            side = Math.max(side, r.right - box.right, box.left - r.left);
+                            below = Math.max(below, r.bottom - box.bottom);
+                        });
+                        return [Math.max(side, document.documentElement.scrollWidth - window.innerWidth), below];
+                    }""")
+                    check(f"{width}px: nothing on card {i} goes past the screen's edge or below the card",
+                          side <= 0.5 and below <= 0.5, f"{side:.1f}px sideways, {below:.1f}px below")
+                    page.screenshot(path=str(shots / f"wrapped-{width}-check-{i:02d}.png"))
+                ctx.close()
+
+            # 5. Screenshots of every card, phone and computer.
+            for width, height in ((375, 740), (1280, 860)):
+                ctx = browser.new_context(viewport={"width": width, "height": height})
+                page = ctx.new_page()
+                login_page(page, "admin_w")
+                for i in range(1, 11):
+                    page.goto(base + f"/wrapped?s={i}&quieto=1", wait_until="networkidle")
+                    page.screenshot(path=str(shots / f"wrapped-{width}-{i:02d}.png"))
+                page.goto(base + "/", wait_until="networkidle")
+                page.screenshot(path=str(shots / f"wrapped-{width}-banner.png"))
+                ctx.close()
+
+            # 6. A display name with markup never runs, on any card.
+            ctx = browser.new_context(viewport={"width": 375, "height": 740})
+            page = ctx.new_page()
+            login_page(page, "xss_w")
+            fired = False
+            for i in range(1, 11):
+                page.goto(base + f"/wrapped?s={i}", wait_until="networkidle")
+                fired = fired or page.evaluate("window.__xss === 1")
+            page.evaluate("brasaWrapped.boletaPng()")
+            check("no script runs from a display name on any Wrapped card", not fired)
+            ctx.close()
+            browser.close()
+    finally:
+        server.shutdown()
+    print(f"  Wrapped screenshots: {shots}")
+def run_calculadora(app_module, tmp, ids):
+    """The Calculadora de Asado: calculadora.py's maths against worked
+    examples (the source's own rules, docs/research/corralesdelsur-
+    calculadora-de-asado.md), the query string that must never crash or
+    echo what it's given, and the page itself. Tested at the module's
+    interface first, like asado_record in section 10."""
+    import calculadora as calc
+    from werkzeug.datastructures import MultiDict
+
+    section("15. calculadora de asado")
+
+    def entrada(hombres=0, mujeres=0, ninos=0, modalidad="plato", parrilla="carbon",
+                carnes=("vacuno", "cerdo", "pollo", "embutidos")):
+        return calc.Entrada(hombres, mujeres, ninos, modalidad, parrilla, tuple(carnes))
+
+    def close(a, b):
+        return abs(a - b) < 1e-9
+
+    # --- the meat total: grams per portion x portions ---
+    r = calc.calcular(entrada(hombres=10))
+    check("10 men, plato -> 4.5 kg of meat", close(r.carne_total_kg, 4.5), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(hombres=10, modalidad="picoteo"))
+    check("10 men, picoteo -> 2.75 kg", close(r.carne_total_kg, 2.75), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(mujeres=10))
+    check("a woman counts 0.7 of a portion (10 -> 3.15 kg)", close(r.carne_total_kg, 3.15), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(ninos=10))
+    check("a child counts 0.5 of a portion (10 -> 2.25 kg)", close(r.carne_total_kg, 2.25), f"got {r.carne_total_kg}")
+
+    # --- the split between the ticked meats ---
+    r = calc.calcular(entrada(hombres=10))
+    kg = {c["clave"]: c["kg"] for c in r.carnes}
+    check("all four meats split 45/20/20/15",
+          close(kg["vacuno"], 2.025) and close(kg["cerdo"], 0.9) and close(kg["pollo"], 0.9) and close(kg["embutidos"], 0.675),
+          f"got {kg}")
+    r = calc.calcular(entrada(hombres=13, carnes=("vacuno", "cerdo")))
+    kg = {c["clave"]: c["kg"] for c in r.carnes}
+    check("only vacuno + cerdo: shares are 45/65 and 20/65",
+          close(kg["vacuno"], 5.85 * 45 / 65) and close(kg["cerdo"], 5.85 * 20 / 65), f"got {kg}")
+    check("the shares always add up to the total",
+          close(sum(c["kg"] for c in r.carnes), r.carne_total_kg))
+
+    # --- the extras ---
+    r = calc.calcular(entrada(hombres=4, mujeres=4))   # the page's defaults: 6.8 portions, 3.06 kg
+    check("defaults: charcoal is meat kg rounded UP to 0.5 (3.06 -> 3.5)", r.carbon_kg == 3.5, f"got {r.carbon_kg}")
+    check("defaults: 8 bread, 4 L drinks, 6 L beer/wine, 2 salads, 46 g salt",
+          (r.pan_unidades, r.bebida_litros, r.alcohol_litros, r.ensaladas, r.sal_gramos) == (8, 4.0, 6.0, 2, 46),
+          f"got {(r.pan_unidades, r.bebida_litros, r.alcohol_litros, r.ensaladas, r.sal_gramos)}")
+    r = calc.calcular(entrada(hombres=2))
+    check("charcoal never below the 3 kg minimum (0.9 kg of meat -> 3)", r.carbon_kg == 3.0, f"got {r.carbon_kg}")
+    r = calc.calcular(entrada(hombres=2, parrilla="gas"))
+    check("a gas grill needs no charcoal", r.carbon_kg is None)
+    r = calc.calcular(entrada(hombres=3, ninos=2, modalidad="picoteo"))
+    check("picoteo: 2 bread per adult + 1 per child (3 adults, 2 kids -> 8)", r.pan_unidades == 8, f"got {r.pan_unidades}")
+    r = calc.calcular(entrada(ninos=3))
+    check("children only: no beer/wine, still drinks and a salad",
+          r.alcohol_litros == 0 and r.bebida_litros == 1.5 and r.ensaladas == 1,
+          f"got {(r.alcohol_litros, r.bebida_litros, r.ensaladas)}")
+    check("nobody coming -> no result", calc.calcular(entrada()) is None)
+    # 0.1 * 3 is 0.30000000000000004 in floating point; a bare ceil()
+    # would turn that into 0.4. The guard inside _redondear_arriba
+    # must keep it at 0.3.
+    check("rounding up is float-safe (0.1 x 3 rounded up to 0.1 stays 0.3)",
+          close(calc._redondear_arriba(0.1 * 3, 0.1), 0.3), f"got {calc._redondear_arriba(0.1 * 3, 0.1)}")
+
+    # --- the parameters really are the one place that decides ---
+    saved = dict(calc.GRAMOS_POR_PORCION)
+    try:
+        calc.GRAMOS_POR_PORCION["plato"] = 500
+        r = calc.calcular(entrada(hombres=10))
+        check("changing GRAMOS_POR_PORCION changes the result (500 g -> 5 kg)", close(r.carne_total_kg, 5.0),
+              f"got {r.carne_total_kg}")
+    finally:
+        calc.GRAMOS_POR_PORCION.clear()
+        calc.GRAMOS_POR_PORCION.update(saved)
+    check("every meat in CARNES has a share in REPARTO_CARNES, and vice versa",
+          set(calc.CARNES) == set(calc.REPARTO_CARNES))
+
+    # --- formatting (Chilean decimal comma) ---
+    for kg, want in ((0.43, "430 g"), (0.996, "1 kg"), (3.24, "3,2 kg"), (4.0, "4 kg"), (0, "0 kg")):
+        check(f"fmt_kg({kg}) -> {want!r}", calc.fmt_kg(kg) == want, f"got {calc.fmt_kg(kg)!r}")
+
+    # --- reading the query string: never raises, never echoes ---
+    e = calc.leer_entrada(MultiDict())
+    check("no query string -> the defaults (4 men, 4 women, vacuno+cerdo+embutidos)",
+          (e.hombres, e.mujeres, e.ninos, e.carnes) == (4, 4, 0, ("vacuno", "cerdo", "embutidos")))
+    e = calc.leer_entrada(MultiDict([("calcular", "1"), ("hombres", "2")]))
+    check("submitted with no meat ticked -> vacuno alone", e.carnes == ("vacuno",), f"got {e.carnes}")
+    e = calc.leer_entrada(MultiDict([("calcular", "1"), ("hombres", "abc"), ("mujeres", "-3"), ("ninos", "500"),
+                                     ("modalidad", "brunch"), ("parrilla", "lena"),
+                                     ("carne", "embutidos"), ("carne", "<b>x</b>"), ("carne", "vacuno")]))
+    check("bad counts: 'abc' -> default, -3 -> 0, 500 -> the maximum",
+          (e.hombres, e.mujeres, e.ninos) == (4, 0, calc.MAX_PERSONAS), f"got {(e.hombres, e.mujeres, e.ninos)}")
+    check("unknown modalidad/parrilla fall back to the defaults", (e.modalidad, e.parrilla) == ("plato", "carbon"))
+    check("unknown meats are dropped, known ones kept in the page's order", e.carnes == ("vacuno", "embutidos"),
+          f"got {e.carnes}")
+
+    # --- the page ---
+    c = app_module.app.test_client()
+    login(c, "admin_a", "pw-a")
+    html = c.get("/calculadora").get_data(as_text=True)
+    check("GET /calculadora shows the defaults' total (3,1 kg) and charcoal (3,5 kg)",
+          "Carne total" in html and "3,1 kg" in html and "3,5 kg" in html)
+    resp = c.get("/calculadora?calcular=1&hombres=0&mujeres=0&ninos=0")
+    check("0 people -> asks for at least one person, no total",
+          resp.status_code == 200 and "Agrega al menos una persona" in resp.get_data(as_text=True)
+          and "Carne total" not in resp.get_data(as_text=True))
+    resp = c.get("/calculadora?calcular=1&hombres=1&parrilla=gas&carne=pollo&carne=%3Cscript%3Ealert(1)%3C/script%3E"
+                 "&modalidad=%3Cimg%20src=x%3E&hombres=%22%3E%3Cb%3E")
+    body = resp.get_data(as_text=True)
+    check("markup in the query string -> 200 and never echoed",
+          resp.status_code == 200 and "<script>alert(1)" not in body and "<img src=x" not in body and '"><b>' not in body)
+    # The result's charcoal row ends "Carbón</span></span>"; the
+    # Parrilla chip with the same word ends "Carbón</span></label>".
+    squeeze = lambda s: re.sub(r"\s+", "", s)
+    check("charcoal grill: the result has a Carbón row", "Carbón</span></span>" in squeeze(html))
+    check("gas grill: the result has no Carbón row", "Carbón</span></span>" not in squeeze(body))
+    # The calculator is reached through Herramientas, linked from the
+    # navbar on every page.
+    home = c.get("/").get_data(as_text=True)
+    check("the navbar links to Herramientas", 'href="/herramientas"' in home)
+    # Ubicaciones moved off the navbar (Dec 2026) into a card on Config,
+    # and its page keeps Config marked as the current section.
+    cfg = c.get("/config").get_data(as_text=True)
+    check("Config links to Ubicaciones", 'href="/ubicaciones"' in cfg)
+    ubi = c.get("/ubicaciones").get_data(as_text=True)
+    check("on /ubicaciones the navbar marks Config",
+          re.search(r'href="/config"\s+class="nav-link\s+nav-current', ubi) is not None)
+    tools = c.get("/herramientas")
+    check("/herramientas -> 200 and links to the calculator",
+          tools.status_code == 200 and 'href="/calculadora"' in tools.get_data(as_text=True))
+    # The navbar's own name is a link to the logged-in member's profile,
+    # marked current only on THEIR profile, not on someone else's.
+    m = re.search(r'<a href="(/usuario/\d+)"\s+class="nav-username', home)
+    check("the navbar name links to your own profile", m is not None)
+    if m:
+        own = c.get(m.group(1)).get_data(as_text=True)
+        check("on your own profile the name is marked current",
+              re.search(r'class="nav-username\s+nav-current', own) is not None)
+        check("on the home page the name is not marked current",
+              re.search(r'class="nav-username\s+nav-current', home) is None)
+
+
+def run_backoffice(app_module, tmp, ids):
+    """The backoffice (Dec 2026): who gets in (staff only, 404 for
+    everyone else), the two-step review/confirm save, the rules on a
+    weight, retiring and adding options, that a change reaches the next
+    save but never a stored point, the change log, and the migration
+    that moved the weights out of config.py."""
+    import config
+    import ajustes
+    import asado_record as ar
+    import manage_groups
+    import migrate_add_backoffice as mig
+    from accounts import connect_existing
+
+    flask_app = app_module.app
+    section("16. backoffice")
+
+    # --- the weights live in ONE place now ---------------------------
+    for gone in ("TIPO_CARNE_WEIGHTS", "COCCION_WEIGHTS", "SUPERFICIE_WEIGHTS", "LOCAL_WEIGHTS",
+                 "ROL_WEIGHTS", "CATEGORIAS_CON_DESPIECE", "ICONOS_TIPO_CARNE", "calculate_points"):
+        check(f"config.py no longer has {gone} (a second copy would be ignored)", not hasattr(config, gone))
+    acc = connect_existing(app_module.ACCOUNTS_DATABASE)
+    check("a fresh install starts with the moved values (manage_groups seeds categorias)",
+          acc.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == len(mig.VALORES_INICIALES))
+    acc.close()
+
+    def puntos_now():
+        return settings_as_config().puntos
+
+    def cat(variable, nombre):
+        return puntos_now().buscar(variable, nombre)
+
+    # --- who gets in -------------------------------------------------
+    admin = flask_app.test_client()
+    login(admin, "admin_a", "pw-a")
+    for method, url in (("GET", "/backoffice/"), ("GET", "/backoffice/puntos"),
+                        ("GET", "/backoffice/registro"), ("POST", "/backoffice/puntos/guardar")):
+        resp = admin.get(url) if method == "GET" else admin.post(url, data={"csrf_token": csrf(admin)})
+        check(f"a NON-staff group admin gets 404 for {method} {url}", resp.status_code == 404, f"got {resp.status_code}")
+    check("Configuración has no backoffice link for non-staff",
+          "/backoffice" not in admin.get("/config").get_data(as_text=True))
+
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc_on = manage_groups.set_staff("admin_a", "on")
+        rc_bad = manage_groups.set_staff("nadie", "on")
+        rc_word = manage_groups.set_staff("admin_a", "maybe")
+        rc_dev = manage_groups.create_staff("dev", "pw-dev")
+        rc_dup = manage_groups.create_staff("admin_a", "x")
+    check("manage_groups.py staff <user> on works", rc_on == 0, quiet.getvalue())
+    check("... and refuses an unknown login, or a word other than on/off", rc_bad == 1 and rc_word == 1)
+    check("manage_groups.py staff-create makes a groupless staff login, refuses a taken name", rc_dev == 0 and rc_dup == 1)
+
+    resp = admin.get("/backoffice/")
+    check("staff: /backoffice/ -> Puntos", resp.status_code == 302 and resp.headers["Location"].endswith("/backoffice/puntos"))
+    html = admin.get("/backoffice/puntos").get_data(as_text=True)
+    check("staff: Puntos lists every option, with the formula shown read-only",
+          all(c.nombre in html for c in puntos_now().categorias) and config.FORMULA in html)
+    check("staff with a group: Configuración links to the backoffice",
+          "/backoffice/" in admin.get("/config").get_data(as_text=True))
+    check("staff with a group: the backoffice links back to the group site", 'href="/"' in html)
+
+    dev = flask_app.test_client()
+    resp = login(dev, "dev", "pw-dev")
+    check("a groupless staff login lands in the backoffice", resp.status_code == 302 and "/backoffice" in resp.headers["Location"],
+          f"{resp.status_code} {resp.headers.get('Location')}")
+    check("... /login sends it back there instead of looping", "/backoffice" in dev.get("/login").headers.get("Location", ""))
+    check("... a group page still asks it to log in (it has no group)", is_login_redirect(dev.get("/")))
+    check("... and it can open Puntos", dev.get("/backoffice/puntos").status_code == 200)
+
+    # --- an asado saved BEFORE any change, to prove it never moves -----
+    db = connect_existing(os.path.join(tmp, "groups", "grupo-a.db"))
+    actor = ar.Actor(user_id=ids["admin_a"], name="Admin A")
+    p0 = puntos_now()
+    carne0 = [c.nombre for c in p0.de("carne", False) if not c.abre_cortes]
+    retirable = carne0[-1]                     # a non-beef Tipo de Carne we'll retire
+    rol0 = p0.de("rol", False)[0].nombre
+
+    def asado(nombre, tipos, coccion, fecha="2026-04-01", rol=None):
+        return ar.AsadoInput(date=fecha, nombre=nombre, tipos_carne=tipos, coccion=coccion,
+                             superficie=p0.de("superficie", False)[0].nombre, local=p0.de("local", False)[0].nombre,
+                             participants=[(ids["admin_a"], rol or rol0)])
+
+    old_id = ar.create(db, asado("Antes del cambio", [retirable], "Gas"), actor, p0)
+    old_points = db.execute("SELECT points FROM participations WHERE asado_id = ?", (old_id,)).fetchone()[0]
+
+    # --- the two-step save -------------------------------------------
+    def editar(client, variable, pesos=None, retirar=(), reactivar=(), iconos=None, abre=None):
+        """The Puntos form for one variable, as the page submits it, with
+        some values changed."""
+        pesos, iconos, abre = pesos or {}, iconos or {}, abre or {}
+        data = {"csrf_token": csrf(client), "accion": "editar", "variable": variable, "filas": []}
+        for c in puntos_now().de(variable):
+            data["filas"].append(str(c.id))
+            data[f"peso-{c.id}"] = pesos.get(c.nombre, ajustes.fmt_peso(c.peso))
+            if (c.activa and c.nombre not in retirar) or c.nombre in reactivar:
+                data[f"activa-{c.id}"] = "1"
+            if variable == "carne":
+                data[f"icono-{c.id}"] = iconos.get(c.nombre, c.icono)
+                if abre.get(c.nombre, c.abre_cortes):
+                    data[f"abre_cortes-{c.id}"] = "1"
+        return data
+
+    gas_id = cat("coccion", "Gas").id
+    form = editar(admin, "coccion", pesos={"Gas": "0,9"})       # a COMMA, as people type it
+    resp = admin.post("/backoffice/puntos/revisar", data=form)
+    page = resp.get_data(as_text=True)
+    check("Revisar shows old -> new (0,7 -> 0,9)", resp.status_code == 200 and "0,7" in page and "0,9" in page)
+    check("Revisar mentions that planned asados pick it up on their next save", "planificados" in page)
+    check("Revisar writes NOTHING", cat("coccion", "Gas").peso == 0.7)
+    resp = admin.post("/backoffice/puntos/guardar", data={k: v for k, v in form.items() if k != "csrf_token"})
+    check("Confirmar without a CSRF token -> 400", resp.status_code == 400, f"got {resp.status_code}")
+    resp = admin.post("/backoffice/puntos/guardar", data=form)
+    check("Confirmar saves it", resp.status_code == 302 and cat("coccion", "Gas").peso == 0.9, f"{resp.status_code}")
+    acc = connect_existing(app_module.ACCOUNTS_DATABASE)
+    log = acc.execute("SELECT * FROM ajustes_registro ORDER BY id DESC LIMIT 1").fetchone()
+    acc.close()
+    check("... and logs it: who, what, old -> new",
+          log is not None and (log["actor"], log["objeto"], log["campo"], log["antes"], log["despues"])
+          == ("admin_a", f"{config.VARIABLE_LABELS['coccion']} · Gas", "Peso", "0,7", "0,9"), str(dict(log) if log else None))
+    check("Registro shows the change", "Cocción · Gas" in admin.get("/backoffice/registro").get_data(as_text=True))
+    resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "coccion"))
+    check("reviewing an unchanged table says there's nothing to save, writes nothing",
+          resp.status_code == 302 and "nada" in unquote(resp.headers["Location"]))
+
+    # --- the change reaches the next save, never a stored point --------
+    s = settings_as_config()
+    api = admin.get("/api/points", query_string={"tipo_carne": [retirable], "coccion": "Gas",
+                                                  "superficie": p0.de("superficie", False)[0].nombre,
+                                                  "local": p0.de("local", False)[0].nombre, "rol": rol0}).get_json()
+    check("/api/points uses the new weight at once", api["points"] == s.calculate_points(
+        [retirable], "Gas", p0.de("superficie", False)[0].nombre, p0.de("local", False)[0].nombre, rol0)
+        and api["points"] != old_points, str(api))
+    check("an asado saved before the change keeps its points",
+          db.execute("SELECT points FROM participations WHERE asado_id = ?", (old_id,)).fetchone()[0] == old_points)
+    new_id = ar.create(db, asado("Después del cambio", [retirable], "Gas"), actor, s.puntos)
+    check("the next asado saved freezes the new weight",
+          db.execute("SELECT coccion_weight FROM asados WHERE id = ?", (new_id,)).fetchone()[0] == 0.9)
+
+    # --- the rules on a weight (each refused, nothing written) ---------
+    for bad, why in (("11", "over 10"), ("-1", "below 0"), ("0,123", "3 decimals"), ("abc", "not a number"),
+                     ("", "empty"), ("nan", "NaN"), ("1e1", "10 written oddly is fine?")):
+        if bad == "1e1":
+            continue  # Decimal accepts it as 10 - a legal weight; not a refusal case
+        resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "coccion", pesos={"Gas": bad}))
+        check(f"a weight of {bad!r} is refused ({why})",
+              resp.status_code == 302 and "error=" in resp.headers["Location"] and cat("coccion", "Gas").peso == 0.9)
+    check("parse_peso accepts 0, 10, 0.25 and 0,25",
+          [ajustes.parse_peso(x) for x in ("0", "10", "0.25", "0,25")] == [0, 10, 0.25, 0.25])
+    locales = [c.nombre for c in puntos_now().de("local")]
+    resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "local", retirar=locales))
+    check("retiring EVERY option of a variable is refused", "error=" in resp.headers.get("Location", ""))
+    for label, tamper in (("an unknown row id", {"filas": ["99999"]}), ("an unknown variable", {"variable": "sabor"}),
+                          ("an unknown action", {"accion": "borrar"})):
+        resp = admin.post("/backoffice/puntos/revisar", data={**editar(admin, "coccion"), **tamper})
+        check(f"a tampered form ({label}) is refused", "error=" in resp.headers.get("Location", ""))
+
+    # --- retiring an option --------------------------------------------
+    form = editar(admin, "carne", retirar=[retirable])
+    admin.post("/backoffice/puntos/guardar", data=form)
+    check(f"retiring {retirable!r} works", not cat("carne", retirable).activa)
+    s = settings_as_config()
+    new_form = admin.get("/asado/new").get_data(as_text=True)
+    check("a retired option is gone from the new-asado form", f'value="{retirable}"' not in new_form)
+    try:
+        ar.create(db, asado("Con retirada", [retirable], "Gas"), actor, s.puntos)
+        check("a NEW asado can't use a retired option (even a tampered form)", False, "was accepted")
+    except ar.AsadoInvalid:
+        check("a NEW asado can't use a retired option (even a tampered form)", True)
+    view = admin.get(f"/asado/{old_id}").get_data(as_text=True)
+    check("an old asado that has it still offers it in its edit form, marked (retirado)",
+          f'value="{retirable}"' in view and "(retirado)" in view)
+    try:
+        ar.update(db, old_id, asado("Antes del cambio, editado", [retirable], "Gas"), actor, s.puntos)
+        kept = db.execute("SELECT tipo_carne FROM asado_tipo_carne WHERE asado_id = ?", (old_id,)).fetchone()[0]
+        check("... and saves with it kept", kept == retirable, kept)
+    except ar.AsadoInvalid as e:
+        check("... and saves with it kept", False, str(e))
+    try:
+        ar.update(db, new_id, asado("Otro", [retirable, carne0[0]], "Gas"), actor, s.puntos)
+        check("an edit may keep a retired option it had, next to an active one", True)
+    except ar.AsadoInvalid as e:
+        check("an edit may keep a retired option it had, next to an active one", False, str(e))
+    other = ar.create(db, asado("Sin la retirada", [carne0[0]], "Gas"), actor, s.puntos)
+    try:
+        ar.update(db, other, asado("Sin la retirada", [retirable], "Gas"), actor, s.puntos)
+        check("an edit can't ADD a retired option the asado didn't have (really)", False, "was accepted")
+    except ar.AsadoInvalid:
+        check("an edit can't ADD a retired option the asado didn't have (really)", True)
+    resp = admin.post("/backoffice/puntos/revisar",
+                      data={"csrf_token": csrf(admin), "accion": "nueva", "variable": "carne",
+                            "nombre": retirable.upper(), "peso": "1"})
+    check("adding a name that exists but is retired says to reactivate it",
+          "retirada" in unquote(resp.headers.get("Location", "")))
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", reactivar=[retirable]))
+    check("reactivating it brings it back", cat("carne", retirable).activa)
+
+    # --- adding an option ------------------------------------------------
+    nueva = {"csrf_token": csrf(admin), "accion": "nueva", "variable": "carne",
+             "nombre": "  Jabalí   de campo ", "peso": "0,85", "icono": "🐗"}
+    resp = admin.post("/backoffice/puntos/revisar", data=nueva)
+    check("Revisar shows a new option", resp.status_code == 200 and "Jabalí de campo" in resp.get_data(as_text=True))
+    admin.post("/backoffice/puntos/guardar", data=nueva)
+    j = cat("carne", "Jabalí de campo")
+    check("adding saves it (spaces tidied), active, last in order, with its icon",
+          j is not None and j.activa and j.peso == 0.85 and j.icono == "🐗"
+          and j.orden == max(c.orden for c in puntos_now().de("carne")))
+    check("... it appears in the new-asado form at once", 'value="Jabalí de campo"' in admin.get("/asado/new").get_data(as_text=True))
+    resp = admin.post("/backoffice/puntos/revisar", data={**nueva, "nombre": "jabalí DE campo"})
+    check("a duplicate name (any case) is refused", "error=" in resp.headers.get("Location", ""))
+    resp = admin.post("/backoffice/puntos/revisar", data={**nueva, "nombre": "Ciervo", "peso": "12"})
+    check("a new option with a bad weight is refused", "error=" in resp.headers.get("Location", ""))
+
+    # --- "opens the cut picker" is a switch now --------------------------
+    bifes = next(c.nombre for c in puntos_now().de("carne") if not c.abre_cortes and c.nombre != "Jabalí de campo")
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", abre={bifes: True}))
+    s = settings_as_config()
+    check(f"switching 'abre cortes' on for {bifes!r} reaches the settings", bifes in s.CATEGORIAS_CON_DESPIECE)
+    corte = sorted(config.CORTES_VACUNO)[0]
+    cid = ar.create(db, ar.AsadoInput(**{**asado("Bifes con corte", [bifes], "Gas").__dict__, "cortes": [corte]}), actor, s.puntos)
+    check("... and an asado with it now keeps its cuts",
+          db.execute("SELECT corte FROM asado_cortes WHERE asado_id = ?", (cid,)).fetchone() is not None)
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", abre={bifes: False}))
+    check("... switched back off again", bifes not in settings_as_config().CATEGORIAS_CON_DESPIECE)
+
+    # Leave the settings as they started for the later sections (the
+    # browser sweep reads them): Gas back to 0,7. The added option stays.
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "coccion", pesos={"Gas": "0,7"}))
+    check("Gas restored to 0,7 (the log has every step)", cat("coccion", "Gas").peso == 0.7)
+    db.close()
+
+    # --- the migration itself, on a pre-backoffice accounts.db ---------
+    old = os.path.join(tmp, "old_accounts.db")
+    conn = sqlite3.connect(old)
+    conn.executescript("""
+        CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+        INSERT INTO accounts (username, password_hash, created_at) VALUES ('nico', 'x', '2026-01-01 00:00:00');
+    """)
+    conn.close()
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc1 = mig.main(old)
+        rc2 = mig.main(old)
+        rc_group = mig.main(os.path.join(tmp, "groups", "grupo-b.db"))
+    out = quiet.getvalue()
+    conn = connect_existing(old)
+    seeded = {(r["variable"], r["nombre"]): r["peso"] for r in conn.execute("SELECT * FROM categorias")}
+    staff_col = conn.execute("SELECT is_staff FROM accounts").fetchone()[0]
+    conn.close()
+    check("migration on an old accounts.db -> OK, then a no-op the second time",
+          rc1 == 0 and rc2 == 0 and "ALREADY present" in out, out[-400:])
+    check("... it fills categorias with exactly config.py's last values",
+          seeded == {(v, n): p for v, n, p, _i, _a in mig.VALORES_INICIALES})
+    check("... existing logins get is_staff = 0", staff_col == 0)
+    check("... and it refuses a GROUP file (it's an accounts.db migration)", rc_group == 1)
+    compare = sqlite3.connect(":memory:")
+    compare.executescript((REPO_ROOT / "accounts_schema.sql").read_text(encoding="utf-8"))
+    fresh_cols = {t: [c[1] for c in compare.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
+    conn = sqlite3.connect(old)
+    migr_cols = {t: [c[1] for c in conn.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
+    conn.close()
+    compare.close()
+    check("migrated tables match accounts_schema.sql column for column", fresh_cols == migr_cols, f"{fresh_cols} vs {migr_cols}")
+
+
+# ---------------------------------------------------------------------
 # BRAND (Brasa, 3.0.0 - issue #23): the rules in docs/brand/BRAND.md
 # that a script can actually check. No browser needed.
 # ---------------------------------------------------------------------
+
+
 def _contrast(hex_a, hex_b):
     """WCAG 2.1 contrast ratio between two "#rrggbb" colours."""
     def lum(h):
@@ -1145,6 +2050,17 @@ def run_brand(app_module, tmp, ids):
     stray = sorted(set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", body)) - set())
     stray = [h for h in stray if not re.search(r"url\([^)]*" + re.escape(h), body)]
     check("no hard-coded hex colours in style.css outside :root", not stray, f"found {stray}")
+    # The same rule for page-only stylesheets (static/wrapped.css, #39).
+    # They have no :root of their own - every colour comes from style.css's
+    # variables - so ANY hex in them is a stray.
+    for extra in sorted((REPO_ROOT / "static").glob("*.css")):
+        if extra.name == "style.css":
+            continue
+        extra_body = re.sub(r"/\*.*?\*/", "", extra.read_text(encoding="utf-8"), flags=re.S)
+        extra_stray = sorted(set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", extra_body)))
+        check(f"no hard-coded hex colours in {extra.name}", not extra_stray, f"found {extra_stray}")
+        check(f"no :root in {extra.name} (palette and type scale live in style.css only)",
+              ":root" not in extra_body)
     check("no leftover gold or pre-3.0.0 fonts in style.css",
           "--color-gold" not in body and "EB Garamond" not in css and "'Inter'" not in css)
 
@@ -1231,6 +2147,14 @@ def run_real_copy(app_module, tmp):
         if script == "migrate_to_groups":
             continue
         module = importlib.import_module(script)
+        if getattr(module, "TARGET", None) == "accounts":
+            # A migration of accounts.db itself (the backoffice's, Dec
+            # 2026, was the first) runs once, on the accounts copy.
+            quiet = io.StringIO()
+            with contextlib.redirect_stdout(quiet):
+                rc = module.main(str(real / "accounts.db"))
+            check(f"[accounts.db] {script}.py on the copy -> OK", rc == 0, quiet.getvalue()[-300:])
+            continue
         for g_row in groups:
             copy = str(real / "groups" / f"{g_row['slug']}.db")
             quiet = io.StringIO()
@@ -1258,6 +2182,10 @@ def run_real_copy(app_module, tmp):
         if admin_row is None:
             note(f"group {g_row['slug']} has no members - skipped")
             continue
+        # Make that admin STAFF - on the COPY only - so the backoffice's
+        # pages are rendered against the real settings too.
+        acc.execute("UPDATE accounts SET is_staff = 1 WHERE id = ?", (admin_row["account_id"],))
+        acc.commit()
         client = flask_app.test_client()
         with client.session_transaction() as s:
             s["account_id"] = admin_row["account_id"]
@@ -1281,11 +2209,28 @@ def run_real_copy(app_module, tmp):
                 urls.append(f"/asado/{a['id']}")
         urls += [f"/usuario/{r['id']}" for r in gdb.execute("SELECT id FROM users")]
         for url in sorted(set(urls)):
+            if url == "/wrapped":
+                continue   # needs a date inside its window - done just below
             try:
-                resp = client.get(url)
+                # /backoffice/ is a redirect to its first section; follow it.
+                resp = client.get(url, follow_redirects=url.startswith("/backoffice"))
                 check(f"[{g_row['slug']}] GET {url} -> 200", resp.status_code == 200, f"got {resp.status_code}")
             except Exception as e:
                 check(f"[{g_row['slug']}] GET {url} -> 200", False, f"raised {type(e).__name__}: {e}")
+        # The Wrapped (#39) on the real data's shape: the newest year's
+        # annual and semester Wrapped, and last year's annual one, with
+        # "today" fixed inside each window.
+        last = gdb.execute("SELECT MAX(date) FROM asados").fetchone()[0] or "2026-01-01"
+        year = int(last[:4])
+        for fake_today in (f"{year}-06-25", f"{year}-12-28", f"{year - 1}-12-28"):
+            try:
+                with wrapped_today(fake_today):
+                    resp = client.get("/wrapped")
+                check(f"[{g_row['slug']}] GET /wrapped (today = {fake_today}) -> 200",
+                      resp.status_code == 200, f"got {resp.status_code}")
+            except Exception as e:
+                check(f"[{g_row['slug']}] GET /wrapped (today = {fake_today}) -> 200", False,
+                      f"raised {type(e).__name__}: {e}")
         after = {t: gdb.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in ("asados", "participations", "users")}
         check(f"[{g_row['slug']}] row counts unchanged by browsing (GET never writes)", after == counts, f"{counts} -> {after}")
         gdb.close()
@@ -1319,7 +2264,7 @@ def run_browser(app_module, tmp):
     has_asados = seed_db.execute("SELECT COUNT(*) FROM asados").fetchone()[0]
     seed_db.close()
     if not has_asados:
-        import config
+        config = settings_as_config()
         c = app_module.app.test_client()
         login(c, "admin_a", "pw-a")
         for i, date in enumerate(("2025-11-02", "2026-02-14", "2026-06-20")):
@@ -1339,6 +2284,9 @@ def run_browser(app_module, tmp):
     name_db.close()
     acc = sqlite3.connect(os.path.join(tmp, "accounts.db"))
     acc.execute("UPDATE asado_groups SET name = ? WHERE slug = 'grupo-a'", (LONG_GROUP_NAME,))
+    # Staff too (section 16 already made it so; said again here so this
+    # sweep doesn't depend on that): the backoffice's pages are swept.
+    acc.execute("UPDATE accounts SET is_staff = 1 WHERE username = 'admin_a'")
     acc.commit()
     acc.close()
     bp = navbar_breakpoint()
@@ -1351,7 +2299,8 @@ def run_browser(app_module, tmp):
     # Screenshots go in their OWN temp folder, outside the throwaway site,
     # so they survive its cleanup - they're for looking at afterwards.
     shots = Path(tempfile.mkdtemp(prefix="asados-smoke-shots-"))
-    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/usuario/1"]
+    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/herramientas", "/calculadora", "/usuario/1",
+             "/backoffice/puntos", "/backoffice/registro"]
 
     try:
         with sync_playwright() as p:
@@ -1528,13 +2477,13 @@ def run_kpis(app_module, tmp, ids):
     that produced it. The tiles' one filter is a person (?persona=); they
     ignore the table's Año/Semestre filters."""
     import datetime as dt
-    import config
+    config = settings_as_config()   # the weights live in accounts.db since 3.3.0
     import manage_groups
     import asado_record as ar
     from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
-    section("15. Resumen headline tiles (issue #1)")
+    section("18. Resumen headline tiles (issue #1)")
     D = dt.date.fromisoformat
 
     # --- the pure helpers ---
@@ -1570,7 +2519,7 @@ def run_kpis(app_module, tmp, ids):
 
     def make(day, coccion, participants):
         return ar.create(db, ar.AsadoInput(date=day, nombre=f"KPI {day}", tipos_carne=[beef], coccion=coccion,
-                                           superficie=sup, local=loc, participants=participants), actor)
+                                           superficie=sup, local=loc, participants=participants), actor, config.puntos)
 
     # Sat 7, Sun 8, Mon 9 March 2026 (a 3-day group streak), Wed 12 Aug
     # 2026, Sun 4 May 2025.
@@ -1652,13 +2601,13 @@ def run_ranking(app_module, tmp, ids):
     group of its own whose answers are worked out by hand below, so the
     checks compare against numbers decided here."""
     import datetime as dt
-    import config
+    config = settings_as_config()   # the weights live in accounts.db since 3.3.0
     import manage_groups
     import asado_record as ar
     from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
-    section("16. Resumen ranking (issues #25, #14)")
+    section("19. Resumen ranking (issues #25, #14)")
 
     # --- the pure helper ---
     cr = app_module.competition_ranks
@@ -1687,7 +2636,7 @@ def run_ranking(app_module, tmp, ids):
 
     def make(day, participants, nombre=None):
         return ar.create(db, ar.AsadoInput(date=day, nombre=nombre or f"Rank {day}", tipos_carne=[beef], coccion=coc,
-                                           superficie=sup, local=loc, participants=participants), actor)
+                                           superficie=sup, local=loc, participants=participants), actor, config.puntos)
 
     # Every asado has the same categories, so an Asador always earns the
     # same p and a Comensal the same q (< p). By hand:
@@ -1795,10 +2744,14 @@ def main():
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
+        run_calculadora(app_module, tmp, ids)
+        run_backoffice(app_module, tmp, ids)
+        run_wrapped(app_module, tmp, ids)
         run_kpis(app_module, tmp, ids)
         run_ranking(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
+            run_wrapped_browser(app_module, tmp)
         if args.real_copy:
             run_real_copy(app_module, tmp)
     except Exception:
