@@ -176,6 +176,7 @@ As_app/
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
 │   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
+│   ├── herramientas.html       (the tools page: one card per tool)
 │   ├── calculadora.html        (how much meat, charcoal, bread and drinks to buy)
 │   ├── user_profile.html       (one person's stats, chart and history)
 │   ├── resumen.html            (standings table, sortable + filterable)
@@ -240,7 +241,7 @@ As_app/
   record it. `/cortes` shows the same diagram as a read-only
   reference, plus the icon legend for the other meat types. The cuts
   are descriptive only — **they never affect points**.
-- **Calculadora de Asado** (`/calculadora`, from the home page) — how
+- **Calculadora de Asado** (`/calculadora`, under Herramientas in the menu) — how
   much meat to buy, split by type, plus charcoal, bread, drinks, salad
   and salt, from the number of guests and the kind of asado. Its
   numbers all live at the top of `calculadora.py`; version 1 uses the

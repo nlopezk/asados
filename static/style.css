@@ -462,6 +462,22 @@ hr {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
+/* Your name in the account group is a link to your profile: same hover
+   and same Cuero "you are here" mark as the section links. */
+.nav-username:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--color-on-accent);
+    opacity: 1;
+}
+
+.nav-username.nav-current,
+.nav-username.nav-current:visited {
+    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
+    color: var(--color-highlight-on-accent);
+    border-radius: 0;
+    opacity: 1;
+}
+
 .nav-link-add.nav-current,
 .nav-link-add.nav-current:visited {
     box-shadow: inset 0 -3px 0 0 var(--color-highlight-on-accent);
@@ -541,8 +557,15 @@ hr {
     opacity: 0.75;
 }
 
-.nav-username {
+/* The name is a LINK to your own profile, so it repeats :visited (see
+   CLAUDE.md: a plain class loses to the global a:visited rule) and gets
+   the same hover and "current" marks as the other navbar links. */
+.nav-username,
+.nav-username:visited {
     color: var(--color-on-accent);
+    text-decoration: none;
+    border-radius: var(--radius-s);
+    padding: 7px 6px;
     font-size: var(--text-s);
     opacity: 0.9;
     /* CAPPED, so the navbar's width can't depend on who's logged in.
@@ -564,14 +587,14 @@ hr {
 }
 
 /* --- Navbar: collapsed "☰" presentation on narrow screens ---
-   Note the breakpoint: 1260px, NOT the 480px used by the app's other
+   Note the breakpoint: 1392px, NOT the 480px used by the app's other
    mobile rules at the bottom of this file. Those two numbers answer
    different questions on purpose. 480px is roughly "is this a
    phone?" — the right question for stacking form rows. This one is
    "do the nav links still FIT on one line?", and that has nothing to
    do with what device you're on.
 
-   1260 isn't a guess or a convention — it's measured, and it MOVES
+   1392 isn't a guess or a convention — it's measured, and it MOVES
    WHEN THE LINKS DO. In v2.0.1 the navbar was walked down width by
    width in a real browser with the media query switched off and the
    LONGEST possible display name (which .nav-username's 14ch cap now
@@ -579,7 +602,7 @@ hr {
    wrap their own text and it jumps to 104px. 1250 was that worst case
    plus ~20px of margin (2.1.0's quiet navbar re-measured to 1218px,
    then 1240; Brasa's fonts and header re-measured to 1240px, hence
-   1260 now), because the exact pixel differs a little
+   1260, then Herramientas + the clickable name 1392 now), because the exact pixel differs a little
    between browsers and operating systems (font rendering), and an
    exact-to-the-pixel number already failed once — see below.
 
@@ -603,7 +626,10 @@ hr {
    down to 1240px with the longest display name AND the longest group
    name, +20px margin. Measure for a row where no label wraps INSIDE its
    own link - at 18ch the row still measured "one row" at 77px while
-   "Añadir Asado" had quietly broken onto two lines) — each time
+   "Añadir Asado" had quietly broken onto two lines), and 1392px when
+   "Herramientas" was added and the username became a link to the
+   profile (one clean 57.5px row down to 1372px, longest names, +20px:
+   from here, 1280px and 1366px laptops get the ☰ menu) — each time
    walking a real browser width by width to find the new exact
    boundary, never assumed by extrapolation. Left at any of the older
    numbers, every width between the new and old breakpoints would have
@@ -617,7 +643,7 @@ hr {
    Everything here is a narrow-screen OVERRIDE — the desktop navbar
    above is untouched and stays a plain horizontal row, which is why
    this costs nothing on a PC. */
-@media (max-width: 1260px) {
+@media (max-width: 1392px) {
     /* Lets .navbar-right drop onto its own line below the title and
        the ☰ button, instead of trying to share their row. */
     .navbar {
@@ -662,13 +688,19 @@ hr {
         font-size: var(--text-m);
     }
 
-    /* The username isn't a link, so it gets a quiet divider above it
-       instead of a button background — it labels who's logged in,
-       and shouldn't look tappable. */
+    /* The username is a link (to your profile): in the dropdown it's a
+       full-width, 44px-tall row like the others, with a quiet divider
+       above it to start the account group. */
     .navbar-right.open .nav-username {
-        padding: 8px 14px 2px;
+        display: block;
+        min-height: 44px;
+        box-sizing: border-box;
+        padding: 12px 14px;
         border-top: 1px solid rgba(255, 255, 255, 0.25);
         margin-top: 4px;
+        /* Same size as the menu's other links: since it became a link
+           to your profile it's a tap target like them, not a caption. */
+        font-size: var(--text-m);
         /* The dropdown has a full row for the name, so show all of it
            (the 14ch cap above exists only for the one-row desktop bar). */
         max-width: none;
@@ -3771,6 +3803,89 @@ body > main {
 }
 
 /* =====================================================================
+   HERRAMIENTAS - templates/herramientas.html (the navbar's tools page)
+   One card per tool; the whole card is the link. flex + flex-wrap:
+   side by side on a computer, stacked on a phone, no media query.
+   ===================================================================== */
+.tools-intro {
+    color: var(--color-text-muted);
+    max-width: 60ch;
+}
+
+.tools-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.tool-card,
+.tool-card:visited {
+    flex: 1 1 320px;
+    max-width: 440px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    min-height: 44px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.tool-card:hover {
+    background: var(--color-surface-alt);
+    border-color: var(--color-border-strong);
+}
+
+.tool-card:hover .tool-card-title {
+    text-decoration: underline;   /* standalone links underline on hover (UI refresh rule) */
+}
+
+.tool-card-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+}
+
+.tool-card-icon .icon {
+    width: 22px;
+    height: 22px;
+}
+
+.tool-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.tool-card-title {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    color: var(--color-accent-text);
+}
+
+.tool-card-desc {
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.tool-card-go {
+    color: var(--color-accent-text);
+}
+
+
+/* =====================================================================
    TOUCH SCREENS AND PHONES (UI review, 2.1.0)
    Kept together at the END of this file on purpose: these override
    rules defined earlier, and when two rules have the same specificity
@@ -3818,7 +3933,7 @@ body > main {
 
     /* The ☰ button: the most-used control on a phone, was 37px tall.
        Only shown in the collapsed-menu presentation, so this can't
-       move the desktop navbar's measured breakpoint (1260px). */
+       move the desktop navbar's measured breakpoint (1392px). */
     .nav-toggle {
         min-width: 44px;
         min-height: 44px;
