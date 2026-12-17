@@ -98,7 +98,15 @@
      (--color-green/--color-green-hover), so "this button does the
      same thing as that navbar link" reads instantly instead of having
      to be inferred from the label text alone. -->
-    <a href="{{ url_for('new_asado') }}" class="primary-button primary-button-green">{{ icon("plus") }}Añadir Asado</a>
+    <div class="section-actions">
+        {# The Calculadora de Asado ("how much do we buy?"), next to the
+           action it helps plan. A quiet secondary button, so "Añadir
+           Asado" stays the one green, obvious action. It lives here and
+           not in the navbar: a new nav link means re-measuring the
+           navbar's breakpoint (see CLAUDE.md). #}
+        <a href="{{ url_for('calculadora_page') }}" class="secondary-button">{{ icon("beef") }}Calculadora</a>
+        <a href="{{ url_for('new_asado') }}" class="primary-button primary-button-green">{{ icon("plus") }}Añadir Asado</a>
+    </div>
 </div>
 
 <!-- Flatpickr: a small, dependency-free date picker — used here for its

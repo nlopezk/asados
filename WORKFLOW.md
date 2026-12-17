@@ -43,6 +43,7 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Put a new version on the live site | [7](#7-release-and-deploy) |
 | Get the live data onto my PC, back up, add a person or group | [8](#8-data-chores) |
 | Set up photos (Cloudinary), or clean up leftover photos | [8.6](#86-photos-cloudinary) |
+| Change the Calculadora de Asado's numbers (grams per person, meat split...) | [8.7](#87-the-calculadora-de-asados-numbers) |
 | Fix something that went wrong | [9](#9-when-something-goes-wrong) |
 | Remember what I must never do | [10](#10-never-do-these) |
 | See every command at once | [11](#11-cheat-sheet) |
@@ -493,6 +494,25 @@ python3 cleanup_fotos.py --delete    # lists, asks, then deletes
 ```
 It ignores anything uploaded in the last 24 hours (someone may be
 filling in a form right now).
+
+### 8.7 The Calculadora de Asado's numbers
+
+The calculator (the **Calculadora** button on the home page) takes all
+its numbers from **one block at the top of `calculadora.py`**, called
+PARÁMETROS: grams per person, how much women and children count, the
+split between meats, charcoal, bread, drinks, salad and salt. The
+first version uses Corrales del Sur's numbers
+(`docs/research/corralesdelsur-calculadora-de-asado.md`).
+
+To change them, in **Claude**:
+```
+Change the Calculadora's parameters: <e.g. 500 g per person for a plated lunch, children count 0.6>
+```
+or edit that block yourself, then run the smoke test (4.1). The smoke
+test checks the calculator against fixed examples, so it **will fail
+after a change on purpose**: Claude updates those examples in the same
+change. Nothing is saved and nothing affects points, so a change here
+is safe to deploy like any code change (7).
 
 ---
 

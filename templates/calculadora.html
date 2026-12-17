@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Calculadora de asado{% endblock %}
+<!--
+    calculadora.html — "Calculadora de Asado": how much to buy.
+
+    All the maths and every parameter live in calculadora.py; this page
+    only shows the form and whatever calcular() returned. Nothing is
+    saved and nothing scores.
+
+    A plain GET form (like Resumen's filters): pressing "Calcular"
+    reloads the page with the choices in the URL, so a result can be
+    bookmarked or sent to the group. The form's action ends in
+    #resultado so, on a phone, the reload lands on the answer instead of
+    the top of the form.
+
+    Layout: form and result side by side on a computer, stacked on a
+    phone - flex + flex-wrap, no media query (the app's usual pattern).
+-->
+
+{% block content %}
+<h1>Calculadora de Asado</h1>
+<p class="calc-intro">
+    ¿Cuánta carne comprar? Cuenta a los invitados, elige el tipo de asado
+    y las carnes, y la calculadora reparte los kilos.
+</p>
+
+<div class="calc-layout">
+
+<form class="calc-form" method="get" action="{{ url_for('calculadora_page') }}#resultado">
+    {# Tells leer_entrada() this is a submitted form, not a first visit:
+       an unticked checkbox sends nothing, so without this "no meat
+       ticked" and "first visit" would look identical. #}
+    <input type="hidden" name="calcular" value="1">
+
+    <fieldset class="calc-group">
+        <legend>¿Quiénes van?</legend>
+        {% for clave, nombre, ayuda in [
+            ("hombres", "Hombres", "Adultos"),
+            ("mujeres", "Mujeres", "Adultas"),
+            ("ninos", "Niños", "Hasta ~12 años"),
+        ] %}
+        <div class="calc-counter">
+            <label for="calc-{{ clave }}">{{ nombre }} <span class="calc-hint">{{ ayuda }}</span></label>
+            <div class="calc-stepper">
+                {# The − / + buttons start hidden and the script below
+                   reveals them: without JavaScript they'd do nothing,
+                   and the number box alone still works. #}
+                <button type="button" class="calc-step" data-target="calc-{{ clave }}" data-dir="-1"
+                        aria-label="Uno menos: {{ nombre }}" hidden>−</button>
+                <input type="number" id="calc-{{ clave }}" name="{{ clave }}"
+                       min="0" max="{{ max_personas }}" step="1" inputmode="numeric"
+                       value="{{ entrada[clave] }}">
+                <button type="button" class="calc-step" data-target="calc-{{ clave }}" data-dir="1"
+                        aria-label="Uno más: {{ nombre }}" hidden>+</button>
+            </div>
+        </div>
+        {% endfor %}
+    </fieldset>
+
+    {# Radios and checkboxes drawn as chips. The real input stays in the
+       page (visually hidden, still focusable and announced), so the
+       keyboard and screen readers get native behaviour; the chip is
+       its label. A chosen chip shows a check icon as well as the
+       Burdeo colour - never colour alone. #}
+    <fieldset class="calc-group">
+        <legend>Tipo de asado</legend>
+        <div class="calc-choices">
+            {% for valor, nombre in modalidades.items() %}
+            <label class="calc-choice">
+                <input type="radio" name="modalidad" value="{{ valor }}" {% if entrada.modalidad == valor %}checked{% endif %}>
+                <span>{{ icon("circle-check") }}{{ nombre }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </fieldset>
+
+    <fieldset class="calc-group">
+        <legend>Parrilla</legend>
+        <div class="calc-choices">
+            {% for valor, nombre in parrillas.items() %}
+            <label class="calc-choice">
+                <input type="radio" name="parrilla" value="{{ valor }}" {% if entrada.parrilla == valor %}checked{% endif %}>
+                <span>{{ icon("circle-check") }}{{ nombre }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </fieldset>
+
+    <fieldset class="calc-group">
+        <legend>Carnes</legend>
+        <p class="calc-hint calc-legend-hint">Elige una o varias: los kilos se reparten entre las que marques.</p>
+        <div class="calc-choices">
+            {% for clave, carne in carnes.items() %}
+            <label class="calc-choice">
+                <input type="checkbox" name="carne" value="{{ clave }}" {% if clave in entrada.carnes %}checked{% endif %}>
+                <span>{{ icon("circle-check") }}<span class="calc-emoji" aria-hidden="true">{{ carne.icono }}</span>{{ carne.nombre }}</span>
+            </label>
+            {% endfor %}
+        </div>
+    </fieldset>
+
+    <button type="submit" class="primary-button calc-submit">{{ icon("flame") }}Calcular</button>
+</form>
+
+<section class="calc-result" id="resultado" aria-labelledby="calc-result-title">
+    <h2 id="calc-result-title" class="visually-hidden">Resultado</h2>
+    {% if resultado %}
+        <div class="stat-tile calc-total">
+            <span class="stat-tile-label">Carne total</span>
+            <span class="stat-tile-value">{{ fmt_kg(resultado.carne_total_kg) }}</span>
+            <span class="stat-tile-of">
+                para {{ resultado.personas }} persona{% if resultado.personas != 1 %}s{% endif %}
+                · {{ modalidades[entrada.modalidad] }}
+            </span>
+        </div>
+
+        <h3 class="calc-section-title">Reparto de la carne</h3>
+        <ul class="calc-list">
+            {% for carne in resultado.carnes %}
+            <li>
+                <span class="calc-item">
+                    <span class="calc-item-name"><span class="calc-emoji" aria-hidden="true">{{ carne.icono }}</span>{{ carne.nombre }} <span class="calc-hint">{{ carne.porcentaje }} %</span></span>
+                    <span class="calc-item-detail">
+                        {{ carne.ejemplos }}
+                        {% if carne.clave == "vacuno" %}· <a href="{{ url_for('cortes_page') }}">Ver cortes</a>{% endif %}
+                    </span>
+                </span>
+                <span class="calc-qty">{{ fmt_kg(carne.kg) }}</span>
+            </li>
+            {% endfor %}
+        </ul>
+
+        <h3 class="calc-section-title">Para completar</h3>
+        <ul class="calc-list">
+            {% if resultado.carbon_kg is not none %}
+            <li><span class="calc-item"><span class="calc-item-name">{{ icon("flame") }}Carbón</span></span>
+                <span class="calc-qty">{{ fmt_num(resultado.carbon_kg) }} kg</span></li>
+            {% endif %}
+            <li><span class="calc-item"><span class="calc-item-name">Pan / marraquetas</span></span>
+                <span class="calc-qty">{{ resultado.pan_unidades }} u.</span></li>
+            <li><span class="calc-item"><span class="calc-item-name">Bebida / agua</span></span>
+                <span class="calc-qty">{{ fmt_num(resultado.bebida_litros) }} L</span></li>
+            {% if resultado.alcohol_litros %}
+            <li><span class="calc-item"><span class="calc-item-name">Cerveza / vino</span>
+                    <span class="calc-item-detail">Para los adultos que toman</span></span>
+                <span class="calc-qty">~{{ fmt_num(resultado.alcohol_litros) }} L</span></li>
+            {% endif %}
+            <li><span class="calc-item"><span class="calc-item-name">Ensaladas</span></span>
+                <span class="calc-qty">{{ resultado.ensaladas }}</span></li>
+            <li><span class="calc-item"><span class="calc-item-name">Sal parrillera</span></span>
+                <span class="calc-qty">~{{ resultado.sal_gramos }} g</span></li>
+        </ul>
+
+        {# How the number was reached, built from the SAME parameters
+           calcular() used, so it stays true when they change. #}
+        <p class="calc-note">
+            <strong>Cómo se calcula:</strong>
+            cada porción es {{ gramos_por_porcion[entrada.modalidad] }} g
+            ({{ modalidades[entrada.modalidad]|lower }}). Un hombre cuenta como
+            {{ fmt_num(factor_persona.hombres) }} porción, una mujer como
+            {{ fmt_num(factor_persona.mujeres) }} y un niño como
+            {{ fmt_num(factor_persona.ninos) }}: en total
+            {{ fmt_num(resultado.porciones) }} porciones.
+            Es carne cruda con hueso y grasa; con cortes limpios puedes comprar
+            un 10–15 % menos.
+        </p>
+        <p class="calc-note">
+            {% if entrada.parrilla == "carbon" %}
+                Enciende el carbón 30–40 minutos antes: la carne va cuando las
+                brasas están cubiertas de ceniza gris, sin llama.
+            {% else %}
+                Con gas no necesitas carbón: precalienta la parrilla 10–15
+                minutos antes de poner la carne.
+            {% endif %}
+        </p>
+    {% else %}
+        <p class="calc-empty">Agrega al menos una persona para calcular.</p>
+    {% endif %}
+</section>
+
+</div>
+
+<p class="calc-note calc-source">
+    Son estimaciones: ante la duda, compra un poco más. Basada en las
+    referencias de la calculadora pública de Corrales del Sur.
+</p>
+
+<script>
+    // The − / + buttons beside each guest count. They only change the
+    // number in the box; nothing is calculated until "Calcular" is
+    // pressed (the maths lives on the server, in calculadora.py).
+    document.querySelectorAll(".calc-step").forEach(function (boton) {
+        boton.hidden = false;   // see the template comment: hidden until JS runs
+        boton.addEventListener("click", function () {
+            var campo = document.getElementById(boton.dataset.target);
+            var actual = parseInt(campo.value, 10);
+            if (isNaN(actual)) { actual = 0; }
+            var nuevo = actual + parseInt(boton.dataset.dir, 10);
+            // Same limits as the input's own min/max attributes.
+            nuevo = Math.max(Number(campo.min), Math.min(Number(campo.max), nuevo));
+            campo.value = nuevo;
+        });
+    });
+</script>
+{% endblock %}

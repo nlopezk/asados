@@ -1115,6 +1115,126 @@ def run_fotos(app_module, tmp, ids):
 # BRAND (Brasa, 3.0.0 - issue #23): the rules in docs/brand/BRAND.md
 # that a script can actually check. No browser needed.
 # ---------------------------------------------------------------------
+def run_calculadora(app_module, tmp, ids):
+    """The Calculadora de Asado: calculadora.py's maths against worked
+    examples (the source's own rules, docs/research/corralesdelsur-
+    calculadora-de-asado.md), the query string that must never crash or
+    echo what it's given, and the page itself. Tested at the module's
+    interface first, like asado_record in section 10."""
+    import calculadora as calc
+    from werkzeug.datastructures import MultiDict
+
+    section("15. calculadora de asado")
+
+    def entrada(hombres=0, mujeres=0, ninos=0, modalidad="plato", parrilla="carbon",
+                carnes=("vacuno", "cerdo", "pollo", "embutidos")):
+        return calc.Entrada(hombres, mujeres, ninos, modalidad, parrilla, tuple(carnes))
+
+    def close(a, b):
+        return abs(a - b) < 1e-9
+
+    # --- the meat total: grams per portion x portions ---
+    r = calc.calcular(entrada(hombres=10))
+    check("10 men, plato -> 4.5 kg of meat", close(r.carne_total_kg, 4.5), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(hombres=10, modalidad="picoteo"))
+    check("10 men, picoteo -> 2.75 kg", close(r.carne_total_kg, 2.75), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(mujeres=10))
+    check("a woman counts 0.7 of a portion (10 -> 3.15 kg)", close(r.carne_total_kg, 3.15), f"got {r.carne_total_kg}")
+    r = calc.calcular(entrada(ninos=10))
+    check("a child counts 0.5 of a portion (10 -> 2.25 kg)", close(r.carne_total_kg, 2.25), f"got {r.carne_total_kg}")
+
+    # --- the split between the ticked meats ---
+    r = calc.calcular(entrada(hombres=10))
+    kg = {c["clave"]: c["kg"] for c in r.carnes}
+    check("all four meats split 45/20/20/15",
+          close(kg["vacuno"], 2.025) and close(kg["cerdo"], 0.9) and close(kg["pollo"], 0.9) and close(kg["embutidos"], 0.675),
+          f"got {kg}")
+    r = calc.calcular(entrada(hombres=13, carnes=("vacuno", "cerdo")))
+    kg = {c["clave"]: c["kg"] for c in r.carnes}
+    check("only vacuno + cerdo: shares are 45/65 and 20/65",
+          close(kg["vacuno"], 5.85 * 45 / 65) and close(kg["cerdo"], 5.85 * 20 / 65), f"got {kg}")
+    check("the shares always add up to the total",
+          close(sum(c["kg"] for c in r.carnes), r.carne_total_kg))
+
+    # --- the extras ---
+    r = calc.calcular(entrada(hombres=4, mujeres=4))   # the page's defaults: 6.8 portions, 3.06 kg
+    check("defaults: charcoal is meat kg rounded UP to 0.5 (3.06 -> 3.5)", r.carbon_kg == 3.5, f"got {r.carbon_kg}")
+    check("defaults: 8 bread, 4 L drinks, 6 L beer/wine, 2 salads, 46 g salt",
+          (r.pan_unidades, r.bebida_litros, r.alcohol_litros, r.ensaladas, r.sal_gramos) == (8, 4.0, 6.0, 2, 46),
+          f"got {(r.pan_unidades, r.bebida_litros, r.alcohol_litros, r.ensaladas, r.sal_gramos)}")
+    r = calc.calcular(entrada(hombres=2))
+    check("charcoal never below the 3 kg minimum (0.9 kg of meat -> 3)", r.carbon_kg == 3.0, f"got {r.carbon_kg}")
+    r = calc.calcular(entrada(hombres=2, parrilla="gas"))
+    check("a gas grill needs no charcoal", r.carbon_kg is None)
+    r = calc.calcular(entrada(hombres=3, ninos=2, modalidad="picoteo"))
+    check("picoteo: 2 bread per adult + 1 per child (3 adults, 2 kids -> 8)", r.pan_unidades == 8, f"got {r.pan_unidades}")
+    r = calc.calcular(entrada(ninos=3))
+    check("children only: no beer/wine, still drinks and a salad",
+          r.alcohol_litros == 0 and r.bebida_litros == 1.5 and r.ensaladas == 1,
+          f"got {(r.alcohol_litros, r.bebida_litros, r.ensaladas)}")
+    check("nobody coming -> no result", calc.calcular(entrada()) is None)
+    # 0.1 * 3 is 0.30000000000000004 in floating point; a bare ceil()
+    # would turn that into 0.4. The guard inside _redondear_arriba
+    # must keep it at 0.3.
+    check("rounding up is float-safe (0.1 x 3 rounded up to 0.1 stays 0.3)",
+          close(calc._redondear_arriba(0.1 * 3, 0.1), 0.3), f"got {calc._redondear_arriba(0.1 * 3, 0.1)}")
+
+    # --- the parameters really are the one place that decides ---
+    saved = dict(calc.GRAMOS_POR_PORCION)
+    try:
+        calc.GRAMOS_POR_PORCION["plato"] = 500
+        r = calc.calcular(entrada(hombres=10))
+        check("changing GRAMOS_POR_PORCION changes the result (500 g -> 5 kg)", close(r.carne_total_kg, 5.0),
+              f"got {r.carne_total_kg}")
+    finally:
+        calc.GRAMOS_POR_PORCION.clear()
+        calc.GRAMOS_POR_PORCION.update(saved)
+    check("every meat in CARNES has a share in REPARTO_CARNES, and vice versa",
+          set(calc.CARNES) == set(calc.REPARTO_CARNES))
+
+    # --- formatting (Chilean decimal comma) ---
+    for kg, want in ((0.43, "430 g"), (0.996, "1 kg"), (3.24, "3,2 kg"), (4.0, "4 kg"), (0, "0 kg")):
+        check(f"fmt_kg({kg}) -> {want!r}", calc.fmt_kg(kg) == want, f"got {calc.fmt_kg(kg)!r}")
+
+    # --- reading the query string: never raises, never echoes ---
+    e = calc.leer_entrada(MultiDict())
+    check("no query string -> the defaults (4 men, 4 women, vacuno+cerdo+embutidos)",
+          (e.hombres, e.mujeres, e.ninos, e.carnes) == (4, 4, 0, ("vacuno", "cerdo", "embutidos")))
+    e = calc.leer_entrada(MultiDict([("calcular", "1"), ("hombres", "2")]))
+    check("submitted with no meat ticked -> vacuno alone", e.carnes == ("vacuno",), f"got {e.carnes}")
+    e = calc.leer_entrada(MultiDict([("calcular", "1"), ("hombres", "abc"), ("mujeres", "-3"), ("ninos", "500"),
+                                     ("modalidad", "brunch"), ("parrilla", "lena"),
+                                     ("carne", "embutidos"), ("carne", "<b>x</b>"), ("carne", "vacuno")]))
+    check("bad counts: 'abc' -> default, -3 -> 0, 500 -> the maximum",
+          (e.hombres, e.mujeres, e.ninos) == (4, 0, calc.MAX_PERSONAS), f"got {(e.hombres, e.mujeres, e.ninos)}")
+    check("unknown modalidad/parrilla fall back to the defaults", (e.modalidad, e.parrilla) == ("plato", "carbon"))
+    check("unknown meats are dropped, known ones kept in the page's order", e.carnes == ("vacuno", "embutidos"),
+          f"got {e.carnes}")
+
+    # --- the page ---
+    c = app_module.app.test_client()
+    login(c, "admin_a", "pw-a")
+    html = c.get("/calculadora").get_data(as_text=True)
+    check("GET /calculadora shows the defaults' total (3,1 kg) and charcoal (3,5 kg)",
+          "Carne total" in html and "3,1 kg" in html and "3,5 kg" in html)
+    resp = c.get("/calculadora?calcular=1&hombres=0&mujeres=0&ninos=0")
+    check("0 people -> asks for at least one person, no total",
+          resp.status_code == 200 and "Agrega al menos una persona" in resp.get_data(as_text=True)
+          and "Carne total" not in resp.get_data(as_text=True))
+    resp = c.get("/calculadora?calcular=1&hombres=1&parrilla=gas&carne=pollo&carne=%3Cscript%3Ealert(1)%3C/script%3E"
+                 "&modalidad=%3Cimg%20src=x%3E&hombres=%22%3E%3Cb%3E")
+    body = resp.get_data(as_text=True)
+    check("markup in the query string -> 200 and never echoed",
+          resp.status_code == 200 and "<script>alert(1)" not in body and "<img src=x" not in body and '"><b>' not in body)
+    # The result's charcoal row ends "Carbón</span></span>"; the
+    # Parrilla chip with the same word ends "Carbón</span></label>".
+    squeeze = lambda s: re.sub(r"\s+", "", s)
+    check("charcoal grill: the result has a Carbón row", "Carbón</span></span>" in squeeze(html))
+    check("gas grill: the result has no Carbón row", "Carbón</span></span>" not in squeeze(body))
+    home = c.get("/").get_data(as_text=True)
+    check("the home page links to the calculator", 'href="/calculadora"' in home)
+
+
 def _contrast(hex_a, hex_b):
     """WCAG 2.1 contrast ratio between two "#rrggbb" colours."""
     def lum(h):
@@ -1351,7 +1471,7 @@ def run_browser(app_module, tmp):
     # Screenshots go in their OWN temp folder, outside the throwaway site,
     # so they survive its cleanup - they're for looking at afterwards.
     shots = Path(tempfile.mkdtemp(prefix="asados-smoke-shots-"))
-    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/usuario/1"]
+    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/calculadora", "/usuario/1"]
 
     try:
         with sync_playwright() as p:
@@ -1521,6 +1641,7 @@ def main():
         run_calendar(app_module, tmp, ids)
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
+        run_calculadora(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:
