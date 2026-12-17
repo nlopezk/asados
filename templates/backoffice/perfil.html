@@ -1,0 +1,226 @@
+{% extends "backoffice/base.html" %}
+{% block title %}Perfil{% endblock %}
+{#
+    backoffice/perfil.html - the profile's rules: the levels ("El camino
+    del fuego") and the badges (insignias).
+
+    Same pattern as puntos.html: each table is its OWN form, every button
+    goes to the confirmation page first (old -> new), and `filas` (hidden,
+    one per row) says which rows the form carried, because an unticked
+    checkbox sends nothing (ajustes_perfil._cambios_*).
+
+    What a badge COUNTS (its "tipo": asados, a cargo del fuego, cortes...)
+    can't be changed on an existing badge, only chosen when adding one:
+    the goal's wording and units depend on it, and a badge that silently
+    started counting something else would be a different badge wearing
+    the old one's name. Retire it and add a new one instead.
+
+    Levels and badges are computed live on every profile visit, so a
+    change here applies to everyone's past at once (the page says so).
+#}
+{% block content %}
+<h1>Perfil</h1>
+<p class="bo-intro">
+    Los niveles y las insignias del perfil. Se calculan cada vez que alguien
+    abre un perfil, así que un cambio se ve <strong>enseguida y hacia
+    atrás</strong>, en todos los grupos. Los puntos de nadie cambian.
+</p>
+
+{# ------------------------------------------------------------------ #}
+<section class="bo-section" id="seccion-niveles" aria-labelledby="titulo-niveles">
+    <h2 id="titulo-niveles">Niveles <span class="bo-hint">El camino del fuego</span></h2>
+    <p class="bo-note">
+        Cada nivel empieza en un total de puntos. El más bajo empieza en 0, para
+        que todos tengan uno; el orden lo dan los puntos, no el nombre.
+    </p>
+
+    <form method="post" action="{{ url_for('backoffice.revisar_perfil') }}#seccion-niveles">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="que" value="niveles">
+        <input type="hidden" name="accion" value="editar">
+        <div class="spreadsheet-wrapper">
+        <table class="spreadsheet-table bo-table">
+            <thead>
+                <tr>
+                    <th scope="col">Nivel</th>
+                    <th scope="col">Nombre</th>
+                    <th scope="col">Desde (puntos)</th>
+                    <th scope="col">Quitar</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for n in niveles %}
+                <tr>
+                    <th scope="row">
+                        <input type="hidden" name="filas" value="{{ n.id }}">
+                        {{ n.numero }}
+                    </th>
+                    <td>
+                        <input type="text" class="bo-texto" name="nombre-{{ n.id }}" value="{{ n.nombre }}"
+                               maxlength="40" required aria-label="Nombre del nivel {{ n.numero }}">
+                    </td>
+                    <td>
+                        {# type="text" + inputmode="decimal", never type="number": a
+                           number box silently drops a typed comma. CLAUDE.md,
+                           "Decimal input accepts ',' as well as '.'". #}
+                        <input type="text" inputmode="decimal" class="bo-peso decimal-input"
+                               name="desde-{{ n.id }}" value="{{ fmt_desde(n.desde) }}" required
+                               aria-label="Puntos desde los que empieza {{ n.nombre }}">
+                    </td>
+                    <td>
+                        <label class="bo-check">
+                            <input type="checkbox" name="borrar-{{ n.id }}" value="1">
+                            <span class="visually-hidden">Quitar el nivel {{ n.nombre }}</span>
+                        </label>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <button type="submit" class="primary-button">Revisar cambios</button>
+    </form>
+
+    {% if niveles|length < niveles_maximos %}
+    <details class="bo-nueva">
+        <summary>{{ icon("plus") }}Agregar un nivel</summary>
+        <form method="post" action="{{ url_for('backoffice.revisar_perfil') }}" class="bo-nueva-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="que" value="niveles">
+            <input type="hidden" name="accion" value="nuevo">
+            <div class="bo-field">
+                <label for="nuevo-nivel-nombre">Nombre</label>
+                <input type="text" class="bo-texto" id="nuevo-nivel-nombre" name="nombre" maxlength="40" required>
+            </div>
+            <div class="bo-field">
+                <label for="nuevo-nivel-desde">Desde (puntos)</label>
+                <input type="text" inputmode="decimal" class="bo-peso decimal-input" id="nuevo-nivel-desde" name="desde" required>
+            </div>
+            <button type="submit" class="secondary-button">Revisar</button>
+        </form>
+    </details>
+    {% endif %}
+</section>
+
+{# ------------------------------------------------------------------ #}
+<section class="bo-section" id="seccion-insignias" aria-labelledby="titulo-insignias">
+    <h2 id="titulo-insignias">Insignias</h2>
+    <p class="bo-note">
+        Cada insignia cuenta una cosa y se gana al llegar a su meta. Lo que
+        cuenta no se cambia: para contar otra cosa, retírala y agrega una nueva.
+    </p>
+
+    <form method="post" action="{{ url_for('backoffice.revisar_perfil') }}#seccion-insignias">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="que" value="insignias">
+        <input type="hidden" name="accion" value="editar">
+        <div class="spreadsheet-wrapper">
+        <table class="spreadsheet-table bo-table">
+            <thead>
+                <tr>
+                    <th scope="col">Nombre</th>
+                    <th scope="col">Cuenta</th>
+                    <th scope="col">Meta</th>
+                    <th scope="col">Medalla</th>
+                    <th scope="col">Ícono</th>
+                    <th scope="col">Activa</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for i in insignias %}
+                <tr class="{% if not i.activa %}bo-retirada{% endif %}">
+                    <th scope="row" class="bo-nombre">
+                        <input type="hidden" name="filas" value="{{ i.id }}">
+                        <input type="text" class="bo-texto" name="nombre-{{ i.id }}" value="{{ i.nombre }}"
+                               maxlength="40" required aria-label="Nombre de la insignia {{ i.nombre }}">
+                        {% if not i.activa %}<span class="bo-tag">Retirada</span>{% endif %}
+                        <span class="bo-regla">{{ i.regla }}</span>
+                    </th>
+                    <td>{{ tipos[i.tipo][0] }}</td>
+                    <td>
+                        <input type="text" inputmode="numeric" class="bo-meta" name="meta-{{ i.id }}"
+                               value="{{ i.meta }}" required aria-label="Meta de {{ i.nombre }}">
+                    </td>
+                    <td>
+                        <select name="medalla-{{ i.id }}" class="bo-select" aria-label="Medalla de {{ i.nombre }}">
+                            {% for clave, nombre in medallas.items() %}
+                            <option value="{{ clave }}" {% if clave == i.medalla %}selected{% endif %}>{{ nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td>
+                        <span class="bo-icono-vista">{{ icon(i.icono) }}</span>
+                        <select name="icono-{{ i.id }}" class="bo-select" aria-label="Ícono de {{ i.nombre }}">
+                            {% for nombre in iconos %}
+                            <option value="{{ nombre }}" {% if nombre == i.icono %}selected{% endif %}>{{ nombre }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
+                    <td>
+                        <label class="bo-check">
+                            <input type="checkbox" name="activa-{{ i.id }}" value="1" {% if i.activa %}checked{% endif %}>
+                            <span class="visually-hidden">{{ i.nombre }} activa</span>
+                        </label>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <button type="submit" class="primary-button">Revisar cambios</button>
+    </form>
+
+    <details class="bo-nueva">
+        <summary>{{ icon("plus") }}Agregar una insignia</summary>
+        <form method="post" action="{{ url_for('backoffice.revisar_perfil') }}" class="bo-nueva-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="que" value="insignias">
+            <input type="hidden" name="accion" value="nueva">
+            <div class="bo-field">
+                <label for="nueva-insignia-nombre">Nombre</label>
+                <input type="text" class="bo-texto" id="nueva-insignia-nombre" name="nombre" maxlength="40" required>
+            </div>
+            <div class="bo-field">
+                <label for="nueva-insignia-tipo">Cuenta</label>
+                <select id="nueva-insignia-tipo" name="tipo" class="bo-select" required>
+                    {% for clave, datos in tipos.items() %}
+                    <option value="{{ clave }}">{{ datos[0] }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="bo-field">
+                <label for="nueva-insignia-meta">Meta <span class="bo-hint">años, si cuenta antigüedad</span></label>
+                <input type="text" inputmode="numeric" class="bo-meta" id="nueva-insignia-meta" name="meta" required>
+            </div>
+            <div class="bo-field">
+                <label for="nueva-insignia-medalla">Medalla</label>
+                <select id="nueva-insignia-medalla" name="medalla" class="bo-select">
+                    {% for clave, nombre in medallas.items() %}
+                    <option value="{{ clave }}" {% if clave == "bronze" %}selected{% endif %}>{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="bo-field">
+                <label for="nueva-insignia-icono">Ícono</label>
+                <select id="nueva-insignia-icono" name="icono" class="bo-select">
+                    {% for nombre in iconos %}
+                    <option value="{{ nombre }}">{{ nombre }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <button type="submit" class="secondary-button">Revisar</button>
+        </form>
+    </details>
+</section>
+
+<script>
+    // A typed comma becomes a point as you type (the server accepts either
+    // anyway - ajustes_perfil.parse_desde). Same helper as puntos.html.
+    function normalizeDecimalInput(event) {
+        event.target.value = event.target.value.replace(",", ".");
+    }
+    document.querySelectorAll(".decimal-input").forEach(function (campo) {
+        campo.addEventListener("input", normalizeDecimalInput);
+    });
+</script>
+{% endblock %}

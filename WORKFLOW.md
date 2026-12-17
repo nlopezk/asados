@@ -45,6 +45,7 @@ Watch out for **two different "code-review"s**: the built-in one and
 | Set up photos (Cloudinary), or clean up leftover photos | [8.6](#86-photos-cloudinary) |
 | Change the Calculadora de Asado's numbers (grams per person, meat split...) | [8.7](#87-the-calculadora-de-asados-numbers) |
 | Change a points weight, add or retire an option (the Backoffice) | [8.8](#88-the-backoffice-points-weights) |
+| Change the profile's levels or badges (the Backoffice) | [8.8](#88-the-backoffice-points-weights) |
 | Fix something that went wrong | [9](#9-when-something-goes-wrong) |
 | Remember what I must never do | [10](#10-never-do-these) |
 | See every command at once | [11](#11-cheat-sheet) |
@@ -391,6 +392,7 @@ python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
 python3 migrate_add_fotos.py
 python3 migrate_add_backoffice.py
+python3 migrate_add_perfil_ajustes.py
 ```
 (If Claude's printed list has more migrations than this, use Claude's
 list: it's read from README, which is always current.)
@@ -563,6 +565,21 @@ Good to know:
 - Your PC and the live site have **separate** settings. Make real
   changes on the live site. Copying the live data to your PC (8.1)
   brings them along.
+
+**The profile's levels and badges** (Backoffice → **Perfil**): same two
+steps (Revisar → Confirmar), same Registro.
+- **Niveles**: each level's name and the points it starts at. The
+  lowest must start at 0. Tick **Quitar** to remove one, or add one
+  under the table.
+- **Insignias**: each badge's name, goal (Meta), medal and icon; untick
+  **Activa** to retire it. What a badge counts (asados, a cargo del
+  fuego, cortes...) is chosen when you add it and can't be changed.
+- **Unlike weights, this applies backwards at once.** Levels and badges
+  are worked out every time someone opens a profile, so lowering a level
+  or a goal gives it to everyone who already qualifies, and raising one
+  takes it away. Nobody's points change.
+- The profile's "?" buttons explain the levels and badges from these same
+  settings, so they always match.
 
 ---
 

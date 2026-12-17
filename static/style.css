@@ -4555,6 +4555,43 @@ body > main {
     margin-top: 16px;
 }
 
+/* Backoffice > Perfil: names and goals are typed INTO the table. */
+.spreadsheet-table input.bo-texto,
+.bo-nueva-form input.bo-texto {
+    width: 13em;
+}
+
+.spreadsheet-table input.bo-meta,
+.bo-nueva-form input.bo-meta {
+    width: 4.5em;
+    text-align: right;
+}
+
+.bo-select {
+    width: auto;
+    min-height: 44px;
+}
+
+/* The badge's rule in words, under its name: so staff see what a goal
+   MEANS ("Asistió a 10 asados") without leaving the table. */
+.bo-regla {
+    display: block;
+    margin-top: 4px;
+    font-weight: normal;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+    white-space: normal;
+    max-width: 22em;
+}
+
+/* A preview of the chosen icon beside its picker. */
+.bo-icono-vista {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-right: 6px;
+    color: var(--color-accent-text);
+}
+
 /* The staff-only link on the group site's Configuración page. */
 .config-backoffice {
     margin-top: 28px;
@@ -5494,6 +5531,147 @@ body > main {
     .profile-points {
         padding: 14px 4px;
     }
+}
+
+/* ---------------------------------------------------------------------
+   PROFILE: the "?" buttons and their sheets (Dec 2026)
+   One beside the level, one in the Insignias title. Each opens a sheet
+   explaining how levels / badges work (profiles.help_sheets()).
+   --------------------------------------------------------------------- */
+/* The level button and its "?" side by side, centred like the level
+   alone was. The level keeps its own width; the "?" sits after it. */
+.profile-rank-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+}
+
+/* A round 44px tap target (BRAND.md: one finger, at the grill) holding
+   a 20px icon. Burdeo, because it's clickable; quiet until hovered. */
+.profile-help {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-accent-text);
+    cursor: pointer;
+}
+
+.profile-help:hover {
+    background: var(--color-accent-soft);
+}
+
+.profile-help .icon {
+    width: 20px;
+    height: 20px;
+}
+
+/* Inside the "Insignias" title: sit on the text's middle, and don't
+   make the heading 44px tall (the negative margin gives the height
+   back; the tap area stays 44px). */
+.profile-title .profile-help {
+    vertical-align: middle;
+    margin: -12px 0 -12px -4px;
+}
+
+.help-text p {
+    margin: 0 0 10px;
+    font-size: var(--text-s);
+    line-height: 1.5;
+    color: var(--color-text);
+}
+
+/* The levels table: three short columns, no scroll needed at 320px. */
+.help-table {
+    width: 100%;
+    margin: 6px 0 8px;
+    border-collapse: collapse;
+    font-size: var(--text-s);
+}
+
+.help-table th,
+.help-table td {
+    padding: 8px 6px;
+    border-bottom: 1px solid var(--color-border);
+    text-align: left;
+}
+
+.help-table thead th {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-text-muted);
+}
+
+.help-table tbody th {
+    font-weight: 600;
+}
+
+.help-table td {
+    font-variant-numeric: lining-nums tabular-nums;
+    white-space: nowrap;
+}
+
+/* Where you are now: Burdeo claro, like every "active" thing (BRAND.md). */
+.help-current th,
+.help-current td {
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+}
+
+.help-badges {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.help-badges li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.help-badges .medal {
+    flex: none;
+    width: 40px;               /* a list, not the medal row: a bit smaller */
+    height: 40px;
+}
+
+.help-badges .medal .icon {
+    width: 20px;
+    height: 20px;
+}
+
+.help-badge-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.help-badge-name {
+    font-weight: 700;
+    font-size: var(--text-s);
+}
+
+.help-badge-tier {
+    font-weight: 400;
+    color: var(--color-text-muted);
+}
+
+.help-badge-rule {
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
 }
 
 /* =====================================================================

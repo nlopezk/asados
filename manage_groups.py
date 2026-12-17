@@ -53,6 +53,7 @@ import sys
 from werkzeug.security import generate_password_hash
 
 from migrate_add_backoffice import sembrar as sembrar_valores_iniciales
+from migrate_add_perfil_ajustes import sembrar as sembrar_perfil_inicial
 from accounts import (
     ACCOUNTS_DATABASE, ACCOUNTS_SCHEMA, GROUPS_DIR, LEGACY_DATABASE,
     apply_accounts_schema, connect_existing, create_member_account,
@@ -88,6 +89,9 @@ def open_registry(create_if_missing=False):
         # Tipo de Carne, Cocción... to offer at all. Same values, same
         # code as the migration that moved them out of config.py.
         sembrar_valores_iniciales(conn)
+        # Same for the profile's levels and badges (the backoffice's
+        # Perfil section): a new site starts with the same twelve.
+        sembrar_perfil_inicial(conn)
         conn.commit()
         conn.close()
         print(f"Created a new, empty {ACCOUNTS_DATABASE} (fresh install).")

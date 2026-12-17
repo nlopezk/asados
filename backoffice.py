@@ -40,6 +40,7 @@ import functools
 from flask import Blueprint, abort, g, redirect, render_template, request, url_for
 
 import ajustes
+import ajustes_perfil
 from config import FORMULA, VARIABLE_LABELS
 
 bp = Blueprint("backoffice", __name__, url_prefix="/backoffice")
@@ -125,6 +126,8 @@ def revisar_puntos():
         "backoffice/confirmar.html",
         cambios=cambios,
         campos=_campos_del_formulario(),
+        guardar_url=url_for("backoffice.guardar_puntos"),
+        volver_url=url_for("backoffice.puntos"),
         # Planned asados re-freeze their weights when they're next saved
         # (which is also how they get confirmed). Only weight changes
         # make that worth saying.
@@ -146,6 +149,72 @@ def guardar_puntos():
     n = len(cambios)
     return redirect(url_for("backoffice.puntos",
                             success=f"Guardado: {n} cambio{'s' if n != 1 else ''}. Ya rige en todos los grupos."))
+
+
+# ---------------------------------------------------------------------
+# PERFIL: the levels ("El camino del fuego") and the badges
+# ---------------------------------------------------------------------
+# Same two steps as Puntos (revisar -> confirmar), same log. The rules
+# live in ajustes_perfil.py; these routes only show and redirect.
+#
+# ONE DIFFERENCE worth knowing: levels and badges are COMPUTED on every
+# profile visit (nothing about them is stored per person), so a change
+# here applies to everyone's past at once - lower "Parrillero" to 20
+# points and whoever has 22 is a Parrillero on their next visit. Points
+# themselves never change. The confirmation page says so.
+@bp.route("/perfil")
+@staff_required
+def perfil():
+    """The levels and the badges, each in its own editable table."""
+    db = _get_accounts_db()
+    return render_template(
+        "backoffice/perfil.html",
+        niveles=ajustes_perfil.cargar_niveles(db),
+        insignias=ajustes_perfil.cargar_insignias(db),
+        tipos=ajustes_perfil.TIPOS,
+        medallas=ajustes_perfil.MEDALLAS,
+        iconos=ajustes_perfil.ICONOS,
+        fmt_desde=ajustes_perfil.fmt_desde,
+        niveles_maximos=ajustes_perfil.NIVELES_MAXIMOS,
+        success=request.args.get("success"),
+        error=request.args.get("error"),
+    )
+
+
+@bp.route("/perfil/revisar", methods=["POST"])
+@staff_required
+def revisar_perfil():
+    """Step 1: what WOULD change. Writes nothing."""
+    try:
+        cambios = ajustes_perfil.revisar(_get_accounts_db(), request.form)
+    except ajustes_perfil.AjusteInvalido as e:
+        return redirect(url_for("backoffice.perfil", error=str(e)))
+    if not cambios:
+        return redirect(url_for("backoffice.perfil", success="No había nada distinto que guardar."))
+    return render_template(
+        "backoffice/confirmar.html",
+        cambios=cambios,
+        campos=_campos_del_formulario(),
+        guardar_url=url_for("backoffice.guardar_perfil"),
+        volver_url=url_for("backoffice.perfil"),
+        es_perfil=True,
+    )
+
+
+@bp.route("/perfil/guardar", methods=["POST"])
+@staff_required
+def guardar_perfil():
+    """Step 2: write it (worked out again against the database first)."""
+    try:
+        cambios = ajustes_perfil.guardar(_get_accounts_db(), request.form,
+                                         g.staff["account_id"], g.staff["username"])
+    except ajustes_perfil.AjusteInvalido as e:
+        return redirect(url_for("backoffice.perfil", error=str(e)))
+    if not cambios:
+        return redirect(url_for("backoffice.perfil", success="No había nada distinto que guardar."))
+    n = len(cambios)
+    return redirect(url_for("backoffice.perfil",
+                            success=f"Guardado: {n} cambio{'s' if n != 1 else ''}. Ya se ve en todos los perfiles."))
 
 
 @bp.route("/registro")

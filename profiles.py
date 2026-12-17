@@ -29,8 +29,10 @@
 
 from datetime import date
 
+import ajustes
+import ajustes_perfil
 import badges
-from config import LEVELS, FIRE_ROLE
+from config import FIRE_ROLE
 
 ONLY_CONFIRMED = badges.ONLY_CONFIRMED
 
@@ -186,16 +188,25 @@ def position(stats, member_id):
 # ---------------------------------------------------------------------
 # LEVELS ("El camino del fuego")
 # ---------------------------------------------------------------------
-def level_for(points):
+# `levels` below is a list of (number, name, from-how-many-points),
+# lowest first - levels_from() turns the backoffice's `niveles` table
+# (ajustes_perfil.cargar_niveles) into it. Until Dec 2026 it was
+# config.py's LEVELS, which had exactly this shape.
+def levels_from(niveles):
+    return [(n.numero, n.nombre, n.desde) for n in niveles]
+
+
+def level_for(points, levels):
     """
     The level for a number of points, plus what the progress bar needs:
     how far between this level and the next (0 to 1), and how many
     points are missing. On the last level the bar is full.
-    config.LEVELS starts at 0, so there is always a level.
+    The lowest level starts at 0 (ajustes_perfil refuses anything else),
+    so there is always a level.
     """
-    index = max(i for i, (_, _, start) in enumerate(LEVELS) if points >= start)
-    number, name, start = LEVELS[index]
-    following = LEVELS[index + 1] if index + 1 < len(LEVELS) else None
+    index = max(i for i, (_, _, start) in enumerate(levels) if points >= start)
+    number, name, start = levels[index]
+    following = levels[index + 1] if index + 1 < len(levels) else None
     if following is None:
         progress, missing = 1.0, 0
     else:
@@ -211,12 +222,12 @@ def level_for(points):
     }
 
 
-def fire_path(points):
+def fire_path(points, levels):
     """The levels for the "El camino del fuego" sheet, each with a state:
     "passed", "current" or "upcoming" (and how much is missing)."""
-    current = level_for(points)["number"]
+    current = level_for(points, levels)["number"]
     path = []
-    for number, name, start in LEVELS:
+    for number, name, start in levels:
         if number < current:
             state = "passed"
         elif number == current:
@@ -224,6 +235,7 @@ def fire_path(points):
         else:
             state = "upcoming"
         path.append({"number": number, "name": name, "start": start,
+                     "start_text": ajustes_perfil.fmt_desde(start),
                      "state": state, "missing": max(start - points, 0)})
     return path
 
@@ -297,6 +309,42 @@ def grill_mates(db, member_id, limit=4):
 
 
 # ---------------------------------------------------------------------
+# THE "?" SHEETS: how levels and badges work
+# ---------------------------------------------------------------------
+def help_sheets(stats, levels, badge_list, puntos):
+    """
+    What the profile's two "?" sheets explain, from the SAME settings
+    the page itself uses (so the explanation can't disagree with it):
+
+      * average      the group's average points per confirmed asado
+                     (None before anyone has one): the honest answer to
+                     "how fast do I level up?", since points per asado
+                     depend on what was cooked and how.
+      * roles        each ACTIVE Rol and its weight ("Asador 1"): the
+                     one part of the points a member controls.
+      * levels       every level with its threshold, and about how many
+                     asados that is at the group's average.
+      * badges       every active badge: name, medal, and how to get it.
+    """
+    total_points = sum(m["points"] for m in stats.values())
+    total_asados = sum(m["asados"] for m in stats.values())
+    average = round(total_points / total_asados, 2) if total_asados else None
+    return {
+        "average": average,
+        # "0,45": two decimals here (one, as elsewhere, would show most
+        # groups' average as "0,5" and hide the difference between roles).
+        "average_text": f"{average:.2f}".replace(".", ",") if average else None,
+        "roles": [(c.nombre, ajustes.fmt_peso(c.peso)) for c in puntos.de("rol", incluir_retiradas=False)],
+        "levels": [{"number": number, "name": name, "start": start,
+                    "start_text": ajustes_perfil.fmt_desde(start),
+                    "asados": ajustes_perfil.asados_aproximados(start, average)}
+                   for number, name, start in levels],
+        "badges": [{"name": b.name, "tier": b.tier, "tier_label": badges.TIER_LABELS[b.tier],
+                    "icon": b.icon, "rule": b.rule} for b in badge_list],
+    }
+
+
+# ---------------------------------------------------------------------
 # EVERYTHING TOGETHER
 # ---------------------------------------------------------------------
 def build(db, accounts_db, group, member_id, today):
@@ -317,7 +365,13 @@ def build(db, accounts_db, group, member_id, today):
     stats = group_stats(db, today)
     own = stats.get(member_id, {"points": 0, "asados": 0, "fire": 0, "points_month": 0})
 
-    member_badges = badges.compute_group(db, arrivals, today)[member_id]
+    # The settings staff edit in the backoffice (Perfil and Puntos), read
+    # once for this page.
+    levels = levels_from(ajustes_perfil.cargar_niveles(accounts_db))
+    badge_list = badges.badges_from(ajustes_perfil.cargar_insignias(accounts_db, incluir_retiradas=False))
+    puntos = ajustes.cargar_puntos(accounts_db)
+
+    member_badges = badges.compute_group(db, arrivals, today, badge_list)[member_id]
     earned = sorted((b for b in member_badges if b["earned"]), key=lambda b: b["date"], reverse=True)
     arrival = arrivals.get(member_id)
 
@@ -331,8 +385,9 @@ def build(db, accounts_db, group, member_id, today):
         "asados": own["asados"],
         "fire": own["fire"],
         "position": position(stats, member_id),
-        "level": level_for(own["points"]),
-        "fire_path": fire_path(own["points"]),
+        "level": level_for(own["points"], levels),
+        "fire_path": fire_path(own["points"], levels),
+        "help": help_sheets(stats, levels, badge_list, puntos),
         "badges": member_badges,
         "recent_badges": earned[:4],
         "earned_count": len(earned),

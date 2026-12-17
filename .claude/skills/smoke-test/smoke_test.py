@@ -2026,6 +2026,204 @@ def run_backoffice(app_module, tmp, ids):
     check("migrated tables match accounts_schema.sql column for column", fresh_cols == migr_cols, f"{fresh_cols} vs {migr_cols}")
 
 
+def run_backoffice_perfil(app_module, tmp, ids):
+    """The backoffice's Perfil section: levels and badges are settings in
+    accounts.db, edited by staff in two steps, logged, and - unlike the
+    weights - applied to everyone's past at once (they're computed on
+    every profile visit). Runs AFTER run_profile, on its group "grupo-p",
+    where Ana has 11,4 points (level 2) and is the only one with 10
+    asados."""
+    import ajustes_perfil
+    import manage_groups
+    import migrate_add_perfil_ajustes as mig
+    from accounts import connect_existing
+
+    section("20b. backoffice: levels and badges")
+    flask_app = app_module.app
+
+    def settings():
+        conn = connect_existing(app_module.ACCOUNTS_DATABASE)
+        try:
+            return ajustes_perfil.cargar_niveles(conn), ajustes_perfil.cargar_insignias(conn)
+        finally:
+            conn.close()
+
+    def log_rows():
+        conn = connect_existing(app_module.ACCOUNTS_DATABASE)
+        try:
+            return conn.execute("SELECT objeto, campo, antes, despues FROM ajustes_registro "
+                                "WHERE seccion = 'Perfil' ORDER BY id").fetchall()
+        finally:
+            conn.close()
+
+    # --- who gets in: the same 404 as the rest of the backoffice ---
+    ana = flask_app.test_client()
+    login(ana, "ana_p", "pw-p")
+    for method, url in (("GET", "/backoffice/perfil"), ("POST", "/backoffice/perfil/revisar"),
+                        ("POST", "/backoffice/perfil/guardar")):
+        resp = ana.get(url) if method == "GET" else ana.post(url, data={"csrf_token": csrf(ana)})
+        check(f"non-staff gets 404 for {method} {url}", resp.status_code == 404, f"got {resp.status_code}")
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.set_staff("ana_p", "on")
+
+    page = ana.get("/backoffice/perfil")
+    html = page.get_data(as_text=True)
+    niveles, insignias = settings()
+    check("staff: /backoffice/perfil lists every level and badge",
+          page.status_code == 200 and all(n.nombre in html for n in niveles)
+          and all(i.nombre in html for i in insignias))
+    check("the backoffice menu links to Perfil", 'href="/backoffice/perfil"' in html)
+
+    by_name = {n.nombre: n for n in niveles}
+
+    def niveles_form(**cambios):
+        """The levels table as the page would submit it, with `cambios`
+        ({level name: (new name, new desde, borrar)}) applied."""
+        data = {"csrf_token": csrf(ana), "que": "niveles", "accion": "editar", "filas": []}
+        for n in settings()[0]:
+            nombre, desde, borrar = cambios.get(n.nombre, (n.nombre, ajustes_perfil.fmt_desde(n.desde), False))
+            data["filas"].append(str(n.id))
+            data[f"nombre-{n.id}"] = nombre
+            data[f"desde-{n.id}"] = desde
+            if borrar:
+                data[f"borrar-{n.id}"] = "1"
+        return data
+
+    def level_on_profile():
+        return re.search(r"Nivel (\d+)", ana.get("/perfil").get_data(as_text=True))
+
+    before = level_on_profile()
+    check("Ana starts on level 2 (11,4 points)", before and before.group(1) == "2",
+          before.group(0) if before else "no 'Nivel N' on the page")
+
+    # --- step 1 writes nothing; step 2 writes, logs, and applies to the past ---
+    form = niveles_form(**{"Parrillero": ("Parrillero", "11", False)})
+    review = ana.post("/backoffice/perfil/revisar", data=form)
+    rhtml = review.get_data(as_text=True)
+    check("Revisar shows old -> new and says it applies backwards, writing nothing",
+          review.status_code == 200 and "25" in rhtml and "11" in rhtml and "hacia atrás" in rhtml
+          and settings()[0][2].desde == 25)
+    check("the confirmation posts to the Perfil save, Cancelar back to Perfil",
+          'action="/backoffice/perfil/guardar"' in rhtml and 'href="/backoffice/perfil"' in rhtml)
+    saved = ana.post("/backoffice/perfil/guardar", data=form)
+    check("Confirmar saves and goes back to Perfil",
+          saved.status_code == 302 and "/backoffice/perfil" in saved.headers["Location"])
+    after = level_on_profile()
+    check("lowering Parrillero to 11 points makes Ana a Parrillero at once (computed, not stored)",
+          after and after.group(1) == "3", after.group(0) if after else "")
+    check("the change is in the backoffice log, under Perfil",
+          any(r["objeto"] == "Nivel · Parrillero" and r["antes"] == "25" and r["despues"] == "11" for r in log_rows()))
+
+    # --- the rules a list of levels keeps ---
+    def refused(form, why):
+        resp = ana.post("/backoffice/perfil/revisar", data=form)
+        check(f"refused: {why}", resp.status_code == 302 and "error=" in resp.headers["Location"],
+              resp.headers.get("Location", str(resp.status_code)))
+
+    refused(niveles_form(**{"Aprendiz": ("Aprendiz", "1", False)}), "the lowest level not starting at 0")
+    refused(niveles_form(**{"Aprendiz": ("Aprendiz", "0", True)}), "removing the 0-point level")
+    refused(niveles_form(**{"Parrillero": ("Parrillero", "10", False)}), "two levels starting at the same points")
+    refused(niveles_form(**{"Parrillero": ("Parrillero", "abc", False)}), "a threshold that isn't a number")
+    refused(niveles_form(**{"Parrillero": ("Parrillero", "1,234", False)}), "more than 2 decimals")
+    refused(niveles_form(**{"Parrillero": ("", "11", False)}), "an empty name")
+
+    # Swapping two thresholds: `desde` is UNIQUE and SQLite checks it per
+    # statement, so a naive one-by-one UPDATE collides half-way.
+    swap = niveles_form(**{"Ayudante de fuego": ("Ayudante de fuego", "11", False),
+                           "Parrillero": ("Parrillero", "10", False)})
+    resp = ana.post("/backoffice/perfil/guardar", data=swap)
+    desdes = {n.nombre: n.desde for n in settings()[0]}
+    check("swapping two levels' thresholds saves (no UNIQUE collision half-way)",
+          resp.status_code == 302 and "error=" not in resp.headers["Location"]
+          and desdes["Ayudante de fuego"] == 11 and desdes["Parrillero"] == 10, str(desdes))
+    # Put the starting values back, also through the page; a comma works.
+    ana.post("/backoffice/perfil/guardar", data=niveles_form(**{
+        "Ayudante de fuego": ("Ayudante de fuego", "10", False), "Parrillero": ("Parrillero", "25,0", False)}))
+    check("back to 0 / 10 / 25 / 50 / 100 (and '25,0' with a comma is 25)",
+          [n.desde for n in settings()[0]] == [0, 10, 25, 50, 100])
+
+    # Add a level, then remove it.
+    ana.post("/backoffice/perfil/guardar", data={"csrf_token": csrf(ana), "que": "niveles",
+                                                 "accion": "nuevo", "nombre": "Brasero", "desde": "5"})
+    nombres = [n.nombre for n in settings()[0]]
+    check("a new level slots in by its points (Brasero at 5 is level 2)", nombres[1] == "Brasero", str(nombres))
+    ana.post("/backoffice/perfil/guardar", data=niveles_form(**{"Brasero": ("Brasero", "5", True)}))
+    check("a level can be removed", "Brasero" not in [n.nombre for n in settings()[0]])
+
+    # --- badges ---
+    def insignias_form(**cambios):
+        """The badges table as submitted, with `cambios` ({id: {field: value}})."""
+        data = {"csrf_token": csrf(ana), "que": "insignias", "accion": "editar", "filas": []}
+        for i in settings()[1]:
+            c = cambios.get(i.id, {})
+            data["filas"].append(i.id)
+            data[f"nombre-{i.id}"] = c.get("nombre", i.nombre)
+            data[f"meta-{i.id}"] = c.get("meta", str(i.meta))
+            data[f"medalla-{i.id}"] = c.get("medalla", i.medalla)
+            data[f"icono-{i.id}"] = c.get("icono", i.icono)
+            if c.get("activa", i.activa):
+                data[f"activa-{i.id}"] = "1"
+        return data
+
+    def badge_earned(name):
+        """Is Ana's badge `name` shown as earned on her profile?"""
+        page = ana.get("/perfil").get_data(as_text=True)
+        m = re.search(r'<dialog class="sheet" id="sheet-badge-ten_asados".*?</dialog>', page, re.S)
+        return m and "Ganada" in m.group(0)
+
+    check("Ana has 'Diez asados' to begin with", badge_earned("Diez asados"))
+    ana.post("/backoffice/perfil/guardar", data=insignias_form(ten_asados={"meta": "500"}))
+    check("raising its goal to 500 takes it away (computed on every visit)", not badge_earned("Diez asados"))
+    ana.post("/backoffice/perfil/guardar", data=insignias_form(ten_asados={"meta": "10"}))
+    check("and back to 10 gives it back", badge_earned("Diez asados"))
+
+    refused(insignias_form(ten_asados={"meta": "0"}), "a goal of 0")
+    refused(insignias_form(ten_asados={"meta": "2.5"}), "a goal that isn't a whole number")
+    refused(insignias_form(one_year={"meta": "51"}), "more than 50 years")
+    refused(insignias_form(ten_asados={"nombre": "Primer asado"}), "two badges with the same name")
+    refused(insignias_form(ten_asados={"icono": "<script>"}), "an icon not on the list")
+    refused(insignias_form(ten_asados={"medalla": "platinum"}), "an unknown medal")
+
+    ana.post("/backoffice/perfil/guardar", data=insignias_form(photographer={"activa": False}))
+    page = ana.get("/perfil").get_data(as_text=True)
+    check("a retired badge leaves the profile (and its '?' list)",
+          "sheet-badge-photographer" not in page and "Ojo de fotógrafo" not in page)
+    ana.post("/backoffice/perfil/guardar", data=insignias_form(photographer={"activa": True}))
+    check("reactivated, it's back", "sheet-badge-photographer" in ana.get("/perfil").get_data(as_text=True))
+
+    ana.post("/backoffice/perfil/guardar", data={"csrf_token": csrf(ana), "que": "insignias", "accion": "nueva",
+                                                 "tipo": "asados", "nombre": "Tres asados", "meta": "3",
+                                                 "medalla": "bronze", "icono": "users"})
+    nueva = [i for i in settings()[1] if i.nombre == "Tres asados"]
+    page = ana.get("/perfil").get_data(as_text=True)
+    check("a new badge is added, listed last, and shows on the profile with its rule",
+          len(nueva) == 1 and settings()[1][-1].nombre == "Tres asados"
+          and "Tres asados" in page and "Se gana con 3 asados confirmados." in page)
+
+    # --- the migration, on an accounts.db from before it ---
+    old = os.path.join(tmp, "accounts-before-perfil.db")
+    shutil.copy(app_module.ACCOUNTS_DATABASE, old)
+    conn = sqlite3.connect(old)
+    conn.execute("DROP TABLE niveles")
+    conn.execute("DROP TABLE insignias")
+    conn.commit()
+    conn.close()
+    with contextlib.redirect_stdout(io.StringIO()) as out1:
+        rc1 = mig.main(old)
+    with contextlib.redirect_stdout(io.StringIO()) as out2:
+        rc2 = mig.main(old)
+    conn = sqlite3.connect(old)
+    counts = (conn.execute("SELECT COUNT(*) FROM niveles").fetchone()[0],
+              conn.execute("SELECT COUNT(*) FROM insignias").fetchone()[0])
+    conn.close()
+    check("migrate_add_perfil_ajustes.py creates and seeds both tables (5 levels, 12 badges)",
+          counts == (5, 12) and "Migration OK" in out1.getvalue(), out1.getvalue()[-300:])
+    check("run again: changes nothing", "ALREADY" in out2.getvalue() and counts == (5, 12), out2.getvalue()[-300:])
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        manage_groups.set_staff("ana_p", "off")
+
+
 def run_profile(app_module, tmp, ids):
     """The profile page (issue #34): levels, points, position with its
     tie-breaks, the 12 badges with their dates and rarity, the timeline,
@@ -2042,18 +2240,32 @@ def run_profile(app_module, tmp, ids):
     from accounts import connect_existing, create_member_account, find_group_by_slug
     from werkzeug.security import generate_password_hash
 
+    import ajustes_perfil
+
     section("20. profile (issue #34)")
 
+    # Levels and badges live in accounts.db since the backoffice's Perfil
+    # section (Dec 2026), like the weights: read them from the THROWAWAY
+    # site's accounts.db, seeded by manage_groups.py with the starting
+    # values (migrate_add_perfil_ajustes.py).
+    settings_db = connect_existing(sys.modules["app"].ACCOUNTS_DATABASE)
+    LEVELS = profiles.levels_from(ajustes_perfil.cargar_niveles(settings_db))
+    BADGES = badges.badges_from(ajustes_perfil.cargar_insignias(settings_db, incluir_retiradas=False))
+    settings_db.close()
+
+    def level_for(points):
+        return profiles.level_for(points, LEVELS)
+
     # --- levels and formatting, no database ---
-    check("LEVELS starts at 0 points and goes up", config.LEVELS[0][2] == 0
-          and all(a[2] < b[2] for a, b in zip(config.LEVELS, config.LEVELS[1:])))
+    check("the starting levels: 0 / 10 / 25 / 50 / 100 points",
+          [l[2] for l in LEVELS] == [0, 10, 25, 50, 100], str(LEVELS))
     check("the 'a cargo del fuego' role is a real Rol", config.FIRE_ROLE in w.ROL_WEIGHTS)
-    check("0 points -> level 1 (Aprendiz)", profiles.level_for(0)["number"] == 1)
-    check("just under a threshold stays on the level below", profiles.level_for(9.99)["number"] == 1)
-    check("exactly on a threshold reaches it", profiles.level_for(10)["number"] == 2)
-    top = profiles.level_for(1000)
+    check("0 points -> level 1 (Aprendiz)", level_for(0)["number"] == 1)
+    check("just under a threshold stays on the level below", level_for(9.99)["number"] == 1)
+    check("exactly on a threshold reaches it", level_for(10)["number"] == 2)
+    top = level_for(1000)
     check("past the last threshold: last level, full bar, nothing missing",
-          top["number"] == config.LEVELS[-1][0] and top["progress"] == 1.0 and top["missing"] == 0)
+          top["number"] == LEVELS[-1][0] and top["progress"] == 1.0 and top["missing"] == 0)
     check("points are shown with one decimal and a comma (11,4)", profiles.format_points(11.4) == "11,4")
     check("29 February + 1 year -> 28 February", badges.add_years(dt.date(2024, 2, 29), 1) == dt.date(2025, 2, 28))
     # A timestamp is the CHILE date of that moment, not the server's
@@ -2063,17 +2275,25 @@ def run_profile(app_module, tmp, ids):
           badges.timestamp_date("2026-01-01T02:00:00+00:00") == dt.date(2025, 12, 31))
     # No arrival date at all: the tenure clock hasn't started, so there's
     # no honest "Le falta 1 día" - the sheet shows the rule instead.
-    empty = {b["id"]: b for b in badges.compute({"participations": [], "cuts": [], "photos": []}, None, ar.today())}
+    empty = {b["id"]: b for b in badges.compute({"participations": [], "cuts": [], "photos": []}, None, ar.today(), BADGES)}
     check("no arrival date -> tenure badges say nothing about days missing",
           empty["one_year"]["missing_text"] is None and not empty["one_year"]["earned"]
           and empty["one_year"]["progress"] == 0, str(empty["one_year"]))
 
     # --- the badge definitions themselves ---
     icons = (REPO_ROOT / "templates" / "_icons.html").read_text(encoding="utf-8")
-    check("every badge has a unique id", len({b.id for b in badges.BADGES}) == len(badges.BADGES))
-    check("every badge's tier is gold, silver or bronze", all(b.tier in badges.TIER_LABELS for b in badges.BADGES))
-    missing = [b.icon for b in badges.BADGES if f'name == "{b.icon}"' not in icons]
-    check("every badge's icon exists in _icons.html", not missing, f"missing: {missing}")
+    check("twelve starting badges, each id once", len(BADGES) == 12 and len({b.id for b in BADGES}) == 12)
+    check("every badge's tier is gold, silver or bronze", all(b.tier in badges.TIER_LABELS for b in BADGES))
+    missing = [i for i in ajustes_perfil.ICONOS if f'name == "{i}"' not in icons]
+    check("every icon the backoffice offers exists in _icons.html", not missing, f"missing: {missing}")
+    # The badge texts are now BUILT from (tipo, meta) instead of typed out
+    # per badge. With the starting goals they must read exactly as the
+    # twelve hand-written ones did (issue #34's wording).
+    reglas = {b.id: b.rule for b in BADGES}
+    check("badge rules are built word for word as before",
+          reglas.get("first_asado") == "Se gana con el primer asado confirmado."
+          and reglas.get("ten_asados") == "Se gana con 10 asados confirmados."
+          and reglas.get("one_year") == 'Se gana al cumplir un año en Brasa.', str(reglas))
 
     # --- a group with a known story ---
     quiet = io.StringIO()
@@ -2166,8 +2386,8 @@ def run_profile(app_module, tmp, ids):
     rounded = profiles.group_stats(mem, today)[1]["points"]
     mem.close()
     check("a total a hair under a threshold is rounded first (9.999999999999998 -> 10.0, level 2)",
-          rounded == 10.0 and profiles.level_for(rounded)["number"] == 2
-          and profiles.level_for(9.999999999999998)["number"] == 1, repr(rounded))
+          rounded == 10.0 and level_for(rounded)["number"] == 2
+          and level_for(9.999999999999998)["number"] == 1, repr(rounded))
     check("position: Ana 1st", p["position"] == 1, str(p["position"]))
     # Ties are SHARED (1, 2, 2, 4), like Resumen and the Wrapped - the
     # owner's call when this was merged (Dec 2026). Caro and Beto have
@@ -2228,17 +2448,28 @@ def run_profile(app_module, tmp, ids):
     check("GET /perfil -> 200", own.status_code == 200, f"got {own.status_code}")
     check("own profile: name, points, position and 'Lo que viene'",
           "Ana Asadora" in html and "11,4" in html and "1.º del grupo" in html and "profile-next" in html)
-    check("own profile: 'Editar perfil' and 'Ver como el grupo'", "Editar perfil" in html and "Ver como el grupo" in html)
+    check("own profile: 'Configuración' and 'Perfil público' buttons",
+          ">Configuración<" in html.replace("</svg>", "") and "Perfil público" in html
+          and "Editar perfil" not in html and "Ver como el grupo" not in html)
+    # The two "?" buttons and the sheets they open (levels, badges): what
+    # they explain comes from the SAME settings the page uses.
+    check("a '?' beside the level and one beside Insignias, each opening its sheet",
+          'data-opens="sheet-help-levels"' in html and 'data-opens="sheet-help-badges"' in html
+          and 'id="sheet-help-levels"' in html and 'id="sheet-help-badges"' in html)
+    check("the levels sheet lists every level with where it starts",
+          all(name in html for _, name, _ in LEVELS) and "Leyenda de la brasa" in html)
+    check("the badges sheet lists every active badge's rule",
+          all(b.rule in html for b in BADGES))
     check("the login username never appears on a profile", "ana_p" not in html and "beto_p" not in html)
     check("one sheet per badge + El camino del fuego, each id once",
-          html.count('<dialog class="sheet"') == len(badges.BADGES) + 1
-          and len(set(re.findall(r'<dialog class="sheet" id="([^"]+)"', html))) == len(badges.BADGES) + 1)
+          html.count('<dialog class="sheet"') == len(BADGES) + 3
+          and len(set(re.findall(r'<dialog class="sheet" id="([^"]+)"', html))) == len(BADGES) + 3)
     check("the navbar name links to your profile, marked current",
           re.search(r'href="/perfil"[^>]*class="nav-username nav-current', html) is not None)
     group_view = c.get("/perfil?vista=grupo").get_data(as_text=True)
     check("?vista=grupo: the banner, and NO 'Lo que viene' or own-only buttons",
           "Así te ve el grupo" in group_view and "profile-next" not in group_view
-          and "Editar perfil" not in group_view)
+          and "Perfil público" not in group_view)
     other = c.get(f"/perfil/{beto}").get_data(as_text=True)
     check("someone else's profile: 'Invitar a un asado', no 'Lo que viene'",
           "Invitar a un asado" in other and "profile-next" not in other and "Beto" in other)
@@ -2567,7 +2798,7 @@ def run_browser(app_module, tmp):
     other_db.close()
     pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes",
              "/herramientas", "/calculadora", "/perfil", "/perfil?vista=grupo", f"/perfil/{other_member}",
-             "/backoffice/puntos", "/backoffice/registro"]
+             "/backoffice/puntos", "/backoffice/perfil", "/backoffice/registro"]
 
     try:
         with sync_playwright() as p:
@@ -3040,6 +3271,7 @@ def main():
         run_kpis(app_module, tmp, ids)
         run_ranking(app_module, tmp, ids)
         run_profile(app_module, tmp, ids)
+        run_backoffice_perfil(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
             run_wrapped_browser(app_module, tmp)

@@ -87,14 +87,21 @@
         <div class="profile-avatar" aria-hidden="true">{{ p.initials }}</div>
         <h1 class="profile-name">{{ p.name }}</h1>
 
-        <button type="button" class="profile-rank" data-opens="sheet-path" aria-haspopup="dialog">
-            <span class="profile-rank-text">{{ p.level.name }} · Nivel {{ p.level.number }}{{ icon("chevron-right") }}</span>
-            {{ bar(p.level.progress) }}
-            <span class="visually-hidden">
-                {% if p.level.next_name %}Faltan {{ p.level.missing | points }} puntos para {{ p.level.next_name }}.{% else %}Nivel máximo.{% endif %}
-                Ver El camino del fuego.
-            </span>
-        </button>
+        {# The level, plus a "?" beside it that explains how levels work.
+           Two separate buttons (not a "?" inside the level button): a
+           button inside a button isn't valid HTML, and each needs its own
+           44px target. #}
+        <div class="profile-rank-row">
+            <button type="button" class="profile-rank" data-opens="sheet-path" aria-haspopup="dialog">
+                <span class="profile-rank-text">{{ p.level.name }} · Nivel {{ p.level.number }}{{ icon("chevron-right") }}</span>
+                {{ bar(p.level.progress) }}
+                <span class="visually-hidden">
+                    {% if p.level.next_name %}Faltan {{ p.level.missing | points }} puntos para {{ p.level.next_name }}.{% else %}Nivel máximo.{% endif %}
+                    Ver El camino del fuego.
+                </span>
+            </button>
+            <button type="button" class="profile-help" data-opens="sheet-help-levels" aria-haspopup="dialog">{{ icon("circle-help", label="Cómo se sube de nivel") }}</button>
+        </div>
 
         <p class="profile-context">
             {{ g.group["name"] }}{% if p.arrival %} · en Brasa desde {{ p.arrival | month_year }}{% endif %}
@@ -102,11 +109,13 @@
 
         <div class="profile-actions">
             {% if is_own %}
-                {# "Editar perfil" goes to Configuración for now, which is
-                   where the name and password are changed today. The new
-                   personal data comes with issue #35. #}
-                <a href="{{ url_for('config_page') }}" class="profile-button profile-button-outline">{{ icon("pencil") }}Editar perfil</a>
-                <a href="{{ url_for('own_profile', vista='grupo') }}" class="profile-button profile-button-filled">{{ icon("eye") }}Ver como el grupo</a>
+                {# "Configuración" is where the name and password are
+                   changed today (the new personal data comes with issue
+                   #35). "Perfil público" shows this page exactly as the
+                   rest of the group sees it. Names chosen by the owner,
+                   Dec 2026. #}
+                <a href="{{ url_for('config_page') }}" class="profile-button profile-button-outline">{{ icon("settings") }}Configuración</a>
+                <a href="{{ url_for('own_profile', vista='grupo') }}" class="profile-button profile-button-filled">{{ icon("eye") }}Perfil público</a>
             {% else %}
                 {# Goes to creating an asado. A real invitation (notifying
                    the person) depends on issues #35 and #36. #}
@@ -140,7 +149,9 @@
     {# ---- 4. BADGES ---- #}
     <section class="profile-section">
         <div class="profile-section-head">
-            <h2 class="profile-title">Insignias</h2>
+            <h2 class="profile-title">Insignias
+                <button type="button" class="profile-help" data-opens="sheet-help-badges" aria-haspopup="dialog">{{ icon("circle-help", label="Cómo se ganan las insignias") }}</button>
+            </h2>
             <span class="profile-note">{{ p.earned_count }} de {{ p.badges | length }}</span>
         </div>
         <p class="profile-note">Toca una para ver su historia.</p>
@@ -311,7 +322,7 @@
                     <span class="fire-path-num" aria-hidden="true">{{ n.number }}</span>
                     <span class="fire-path-info">
                         <span class="fire-path-name">{{ n.name }}</span>
-                        <span class="fire-path-from">Desde {{ n.start }} puntos</span>
+                        <span class="fire-path-from">Desde {{ n.start_text }} puntos</span>
                     </span>
                     <span class="fire-path-tag">
                         {% if n.state == "passed" %}Superado
@@ -321,6 +332,63 @@
                 </li>
             {% endfor %}
         </ol>
+    </div>
+</dialog>
+
+{# ---- THE "?" SHEETS: how levels and badges work ----
+   Everything in them comes from the same settings the page itself uses
+   (profiles.help_sheets()), so the explanation can't disagree with the
+   numbers above it. Staff change those settings in the backoffice. #}
+<dialog class="sheet" id="sheet-help-levels" aria-labelledby="sheet-help-levels-title">
+    <div class="sheet-body">
+        {{ sheet_head("sheet-help-levels-title", "Cómo se sube de nivel") }}
+        <div class="help-text">
+            <p>El nivel depende de tus <strong>puntos</strong>: la suma de lo que ganas en cada asado <strong>confirmado</strong>. Los planificados no suman hasta que se confirman.</p>
+            <p>Cada asado da puntos según qué se cocinó, cómo, sobre qué y dónde, y según tu rol en él:
+                {% for name, weight in p.help.roles %}<strong>{{ name }}</strong> {{ weight }}{{ ", " if not loop.last else "." }}{% endfor %}
+                Cuanto más a cargo estés, más sumas.</p>
+            {% if p.help.average %}
+                <p>En {{ g.group["name"] }}, un asado da en promedio <strong>{{ p.help.average_text }} puntos</strong> por persona.</p>
+            {% endif %}
+            <p>Los puntos de cada asado quedan fijos al guardarlo: tus puntos nunca bajan. Dónde empieza cada nivel lo puede ajustar la organización de Brasa.</p>
+        </div>
+        <table class="help-table">
+            <thead>
+                <tr><th scope="col">Nivel</th><th scope="col">Desde</th>{% if p.help.average %}<th scope="col">≈ Asados</th>{% endif %}</tr>
+            </thead>
+            <tbody>
+                {% for l in p.help.levels %}
+                    <tr class="{{ 'help-current' if l.number == p.level.number }}">
+                        <th scope="row">{{ l.number }}. {{ l.name }}</th>
+                        <td>{{ l.start_text }} pts</td>
+                        {% if p.help.average %}<td>{{ l.asados if l.asados is not none else "—" }}</td>{% endif %}
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if p.help.average %}<p class="profile-note">≈ Asados: cuántos asados hacen falta al promedio del grupo.</p>{% endif %}
+    </div>
+</dialog>
+
+<dialog class="sheet" id="sheet-help-badges" aria-labelledby="sheet-help-badges-title">
+    <div class="sheet-body">
+        {{ sheet_head("sheet-help-badges-title", "Cómo se ganan las insignias") }}
+        <div class="help-text">
+            <p>Las insignias se ganan <strong>solas</strong>, con lo que ya está registrado: asados confirmados, veces a cargo del fuego, cortes, lugares, fotos y tiempo en Brasa. No hay que pedirlas.</p>
+            <p>La medalla dice qué tan difícil es: <strong>oro</strong>, <strong>plata</strong> o <strong>cobre</strong>. El porcentaje de cada una es cuántos del grupo la tienen.</p>
+            <p>Se calculan cada vez que se abre un perfil: si se corrige o se borra un asado, se recalculan.</p>
+        </div>
+        <ul class="help-badges">
+            {% for b in p.help.badges %}
+                <li>
+                    <span class="medal medal-{{ b.tier }}" aria-hidden="true">{{ icon(b.icon) }}</span>
+                    <span class="help-badge-text">
+                        <span class="help-badge-name">{{ b.name }} <span class="help-badge-tier">· {{ b.tier_label }}</span></span>
+                        <span class="help-badge-rule">{{ b.rule }}</span>
+                    </span>
+                </li>
+            {% endfor %}
+        </ul>
     </div>
 </dialog>
 

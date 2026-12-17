@@ -80,6 +80,7 @@ python migrate_locations_unique_name.py [path/to/group.db]   # v2.0.1: schema.sq
 python migrate_add_asado_status.py [path/to/group.db]        # #17: asados.status, planned asados count only once confirmed
 python migrate_add_fotos.py [path/to/group.db]               # #28: asado_fotos, each asado's photo Galería
 python migrate_add_backoffice.py [path/to/accounts.db]       # backoffice: staff flag + scoring settings, on accounts.db (not the groups)
+python migrate_add_perfil_ajustes.py [path/to/accounts.db]   # backoffice Perfil: the profile's levels + badges, on accounts.db (after the one above)
 # Run every migration on every deploy, oldest first. Each is additive
 # and idempotent, so an already-applied one is a no-op that says so.
 
@@ -914,7 +915,8 @@ session (grilling, Dec 2026). Decision and rejected options:
 (Backoffice, Staff, Categoría, Retirada) in GLOSSARY.md. Built in three
 PRs: (1) this base + Puntos + Registro, (2) Cortes (cut codes, the
 drawing's regions, apto parrilla, destacado, section), (3) the
-Calculadora's parameters.
+Calculadora's parameters. A fourth section, **Perfil** (the profile's
+levels and badges), was added after #34 landed; see "Perfil (#34)".
 
 - **The weights live in accounts.db's `categorias`**, one row per option
   of each variable (`carne`/`coccion`/`superficie`/`local`/`rol`), with
@@ -1679,7 +1681,11 @@ asados"). Designed by Augusto with the committee; the decisions:
 - **No new points.** Totals are `SUM(participations.points)` over
   CONFIRMED asados only, like every other aggregate. "Puntos del mes"
   uses Chile's month (`asado_record.today()`).
-- **Levels ("El camino del fuego") live in `config.py` as `LEVELS`**:
+- **Levels ("El camino del fuego") and badges live in accounts.db**
+  (`niveles`, `insignias`), edited by staff at `/backoffice/perfil`
+  (`ajustes_perfil.py`: read, two-step review/save, log - the same
+  pattern as the weights; seeded by `migrate_add_perfil_ajustes.py`,
+  which also holds the starting values as history). Starting levels:
   0 / 10 / 25 / 50 / 100 points. Mind the scale: one asado gives AT
   MOST 1 point per person (~0.45 on average), so level 5 is 200+
   asados, on purpose. Points are shown with one decimal and a comma
@@ -1694,9 +1700,28 @@ asados"). Designed by Augusto with the committee; the decisions:
   ties by asados, then account age; the owner chose shared places when
   it was merged (Dec 2026), so a person shows the same place on Resumen
   and on their profile. Don't reintroduce a tie-break without asking.
-- **Badges are COMPUTED on every visit, never stored** (no table, no
-  migration): they can't drift from the asados, and a new badge is one
-  line in `badges.BADGES`. Each badge's date is the asado (or event)
+- **Badges and levels are COMPUTED on every visit, never stored per
+  person**: they can't drift from the asados. **So a settings change
+  applies BACKWARDS at once** (unlike weights, which only reach the next
+  save): lower a level and whoever already has the points is on it; the
+  confirmation page says so. A badge is a (tipo, meta) pair: `tipo` (what
+  it counts: asados, fire, cuts, places, photos, streak, tenure) is fixed
+  in code (`ajustes_perfil.TIPOS`, and `badges.py` knows how to count
+  each), `meta` is the goal; staff change name/meta/medal/icon and
+  retire or add one, but can't change what an existing badge counts.
+  All badge wording (rule, story, milestone) is BUILT from tipo + meta
+  by `ajustes_perfil.regla/historia/hito`, word for word what the twelve
+  hand-written badges said (checked when it was moved). Icons come from
+  a fixed list (`ajustes_perfil.ICONOS`), each in `_icons.html`.
+  `niveles.desde` is UNIQUE and SQLite checks that per statement, so
+  `guardar()` parks changed thresholds on out-of-range values first
+  (swapping two levels would collide otherwise; smoke-tested).
+- **The "?" sheets** (beside the level, and beside "Insignias") explain
+  how to go up and how to earn each badge, built by
+  `profiles.help_sheets()` from the SAME settings the page uses, plus
+  the Rol weights and the group's average points per asado ("≈ N
+  asados" per level). The own-profile buttons read "Configuración" and
+  "Perfil público" (the user's wording, Dec 2026). Each badge's date is the asado (or event)
   that completed it; rarity is the % of the group's members that have
   it. `compute_group()` computes the whole group (3 queries a member),
   needed for rarity - fine for friend-group sizes. A streak's progress
