@@ -68,7 +68,7 @@ loudly if one changed**. If that last check ever fails, stop everything and look
     seed script saving through the module.
 
 - **Brand (3.0.0).** style.css's `--brasa-*` colours match BRAND.md, no hex colours outside
-  `:root`, the logo copies in `static/brand/` are byte-identical to the masters, every
+  `:root` (in style.css AND every other `static/*.css`, e.g. wrapped.css, which has no `:root`), the logo copies in `static/brand/` are byte-identical to the masters, every
   per-user colour passes 3:1 on the cream page.
 14. **Photos (#28), against a FAKE Cloudinary** (a throwaway `cloudinary.txt`, `fotos._http`
     replaced). Signing, refusing tampered or other-group photos, an edit keeping the photos
@@ -79,8 +79,9 @@ loudly if one changed**. If that last check ever fails, stop everything and look
     dates (22/23 Jun, 22/23 Jul, 23/24 Dec, 22/23 Jan), WRAPPED_HOY ignored on the live
     site, shared ranks, every card's numbers, ranking == Resumen for the same period, a
     planned asado changing nothing, no address ever on the page, a dropped card
-    re-numbering the deck, markup in a name escaped, < 3 asados, and the redirect out of
-    season. (Numbered 16: the Perfil PR #38 brings its own 15.) With `--browser`
+    re-numbering the deck, markup in a name escaped, < 3 asados, the yunta counted by
+    member id (two members with the same name), wrapped.css loaded only on /wrapped with
+    `?v=`, and the redirect out of season. (Numbered 16: the Perfil PR #38 brings its own 15.) With `--browser`
     (16b): "reduce motion" shows final values at once, the Boleta is a real 1080x1920
     PNG (saved next to the screenshots), tap/arrow navigation, nothing past the edge
     at 320px, and no script runs from a display name on any card.

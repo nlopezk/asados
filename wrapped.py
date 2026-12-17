@@ -312,6 +312,18 @@ def top(counter):
     return sorted((k for k, v in counter.items() if v == best), key=str.casefold), best
 
 
+def top_ids(counter, names):
+    """Like top(), for a Counter keyed by MEMBER ID: the ids tied for the
+    highest count, and that count. Sorted by display name (then id, so two
+    members with the same name still come back in a fixed order). Counting
+    by id matters because names aren't unique - see card_tu_ano."""
+    if not counter:
+        return [], 0
+    best = max(counter.values())
+    winners = [k for k, v in counter.items() if v == best]
+    return sorted(winners, key=lambda uid: (names[uid].casefold(), uid)), best
+
+
 def longest_week_streak(dates):
     """
     The longest run of CONSECUTIVE WEEKS (Monday to Sunday) that each
@@ -572,11 +584,19 @@ def card_tu_ano(window, period, ranked, member_id, member_name):
 
     places, place_count = top(_place_counts(period, my_ids))
     cuts, _ = top(_cut_counts(period, my_ids))
+    # The yunta is counted by MEMBER ID, and only turned into a name at
+    # the end. Display names aren't unique: two members both called
+    # "Tito" would pool their asados under one key if we counted by name,
+    # and a "Tito" who was at 1 asado with you plus another "Tito" at 1
+    # would beat someone who was really at 2 with you.
     mates = collections.Counter()
+    mate_names = {}
     for p in period.participations:
         if p["asado_id"] in my_ids and p["user_id"] != member_id:
-            mates[p["name"]] += 1
-    yunta, together = top(mates)
+            mates[p["user_id"]] += 1
+            mate_names[p["user_id"]] = p["name"]
+    yunta_ids, together = top_ids(mates, mate_names)
+    yunta = [mate_names[uid] for uid in yunta_ids]
 
     return {
         "name": member_name,

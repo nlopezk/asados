@@ -185,6 +185,7 @@ As_app/
 │   └── config.html             (profile settings + admin user management)
 ├── static/
 │   ├── style.css           (all the visual styling, following docs/brand/BRAND.md)
+│   ├── wrapped.css         (the /wrapped page only, loaded by wrapped.html)
 │   ├── favicon.svg         (browser-tab icon: the Brasa B on burgundy)
 │   └── brand/              (served copies of the logo masters - never edit, copy over)
 └── .claude/skills/         <- Claude Code skills (development only, never served)

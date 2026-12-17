@@ -52,6 +52,10 @@
          project's own established discipline, this fixes itself going
          forward with zero extra steps. -->
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
+    {# A page that needs its own stylesheet adds it here, AFTER style.css
+       so it can use style.css's :root variables. Only wrapped.html does
+       (static/wrapped.css), with the same ?v= cache busting as above. #}
+    {% block extra_head %}{% endblock %}
 </head>
 {# body_class / navbar / footer are blocks so a full-screen page can
    leave the chrome out: only wrapped.html (issue #39) does, to show its

@@ -1573,8 +1573,12 @@ and **not to change without asking**:
   made AHEAD, when the Boleta card shows: phones (Safari) only allow
   `navigator.share()` straight from a tap, and drawing inside the tap
   can lose that. Cancelling the share sheet (AbortError) does nothing;
-  no share sheet = download. Known limit: canvas can't ask for Besley's
-  lining digits, so the image's total uses its old-style figures.
+  no share sheet = download. Every FIGURE on the image (the total too)
+  is Libre Franklin Bold: canvas can't ask for Besley's lining digits,
+  and its old-style ones look uneven. The page itself keeps Besley.
+- **The yunta is counted by member id**, never by name: display names
+  aren't unique, and two "Tito"s would pool their asados. Ids become
+  names only at the end (`top_ids()`); tested with two same-name members.
 - **Numbers are formatted in Python** (`fmt_num`, "1.234,5") with a JS
   twin for the count-up, not `toLocaleString()`: browsers disagree on
   Spanish thousands grouping, and the page and image must match.
@@ -1583,11 +1587,17 @@ and **not to change without asking**:
   says "Fecha simulada". Tests don't use it: they replace
   `wrapped.effective_today` (smoke_test's `wrapped_today()`), which also
   works for the browser tests' server thread.
-- **`base.html` got three blocks** (`body_class`, `navbar`, `footer`) so
-  wrapped.html can go full screen; every other page is unchanged.
-- **Two type tokens, PENDING committee approval**: `--text-display`
-  (64px) and `--text-display-unit` (26px), above BRAND.md's 40px top,
-  for card 2's giant numbers only. BRAND.md is untouched.
+- **`base.html` got four blocks** (`body_class`, `navbar`, `footer`,
+  `extra_head`) so wrapped.html can go full screen and load its own
+  stylesheet; every other page is unchanged.
+- **The page's styles live in `static/wrapped.css`**, loaded only by
+  wrapped.html (`extra_head`, same `?v={{ version }}` cache busting).
+  Only the home BANNER's rules stay in style.css. wrapped.css has no
+  `:root` and no hex; the smoke test's hex check covers every
+  `static/*.css`, not just style.css.
+- **Only BRAND.md's type tokens**: the big numbers are `--text-3xl`
+  (40px Besley Black), their units `--text-l` (18px Besley Bold). No
+  Wrapped-only size tokens.
 - **Mind the colours**: Cuero only on Burdeo/Nogal cards; the medals are
   Cuero (1st, Nogal digit), Gris Ceniza (2nd) and Cobre (3rd, Pergamino
   digit); see-through tints are `color-mix()` of brand colours

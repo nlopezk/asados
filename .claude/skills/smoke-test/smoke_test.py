@@ -1266,6 +1266,22 @@ def run_wrapped(app_module, tmp, ids):
           pod["leader_names"] == "Ana y Beto" and pod["tied"] and [e["medal"] for e in pod["podium"]] == [1, 1, 3])
     check("a long tie is named up to 3, then 'y N más' (never a ten-line title)",
           wrapped.join_names("ABCDEFGHIJ") == "A, B, C y 7 más" and wrapped.join_names("AB") == "A y B")
+    # Yunta by MEMBER ID: two different members both called "Tito" were at
+    # one asado each with W, Ana at two. Counted by name, the two Titos
+    # would pool into "Tito: 2" and tie with Ana; by id, Ana wins alone.
+    def part(asado_id, uid, name):
+        return {"asado_id": asado_id, "user_id": uid, "rol": "Comensal", "points": 1.0, "name": name}
+    same_name = wrapped.Period(
+        asados=[{"id": i, "date": D(2025, 3, i), "nombre": f"A{i}", "people": 2,
+                 "total_weight": 1.0, "location": None} for i in (1, 2, 3, 4)],
+        participations=[part(1, 1, "W"), part(1, 2, "Tito"),
+                        part(2, 1, "W"), part(2, 3, "Tito"),
+                        part(3, 1, "W"), part(3, 4, "Ana"),
+                        part(4, 1, "W"), part(4, 4, "Ana")],
+        cortes={}, tipos={}, fotos=[], place_names={})
+    tu = wrapped.card_tu_ano(None, same_name, wrapped.ranking(same_name.participations), 1, "W")
+    check("yunta is counted by member id: two members named 'Tito' don't pool (Ana, 2 asados)",
+          tu["yunta"] == "Ana" and tu["together"] == 2, f"got {tu['yunta']!r}, {tu['together']}")
     check("fmt_num writes Chilean numbers (1.234,5)", wrapped.fmt_num(1234.5, 1) == "1.234,5" and wrapped.fmt_num(42) == "42")
     check("week streak: Saturday + next Sunday are ONE week; a gap breaks the run",
           wrapped.longest_week_streak([D(2025, 3, 1), D(2025, 3, 2), D(2025, 3, 8), D(2025, 3, 22)])[0] == 2)
@@ -1369,6 +1385,14 @@ def run_wrapped(app_module, tmp, ids):
         s_big = client.get("/wrapped?s=999").get_data(as_text=True)
     check("/wrapped renders 10 cards and says '1 de 10'",
           html.count('class="wrapped-card ') == 10 and "1 de 10" in html)
+    version = app_module.VERSION
+    check("/wrapped loads static/wrapped.css with the same ?v= cache busting as style.css",
+          f"/static/wrapped.css?v={version}" in html and f"/static/style.css?v={version}" in html)
+    check("...and no other page does (the home page doesn't download it)", "wrapped.css" not in home)
+    check("...and it's served", client.get("/static/wrapped.css").status_code == 200)
+    all_css = "".join(f.read_text(encoding="utf-8") for f in (REPO_ROOT / "static").glob("*.css"))
+    check("the Wrapped uses BRAND.md's type scale (no --text-display tokens of its own)",
+          "--text-display" not in all_css)
     check("the home banner shows inside the window, with the count and the closing date",
           "wrapped-banner" in home and "4 asados, un podio" in home and "22 de enero" in home)
     check("?s=5 starts on card 5 and ?quieto=1 turns animation off",
@@ -1413,7 +1437,7 @@ def run_wrapped(app_module, tmp, ids):
 def run_wrapped_browser(app_module, tmp):
     """The parts only a real browser can check: "reduce motion" shows the
     final state at once, the Boleta really becomes a 1080x1920 PNG, card
-    2's giant numbers never run off a 320px screen, and a display name
+    2 and 9 fit at 320 and 375px, and a display name
     with markup never runs as script. Screenshots of every card at 375px
     and 1280px go into the screenshots folder, for a human look."""
     section("16b. Brasa Wrapped in a browser")
@@ -1484,23 +1508,32 @@ def run_wrapped_browser(app_module, tmp):
                   str((after_next, after_prev, after_key)))
             ctx.close()
 
-            # 4. Card 2 at 320px: nothing sticks out sideways.
-            ctx = browser.new_context(viewport={"width": 320, "height": 640})
-            page = ctx.new_page()
-            login_page(page, "admin_w")
-            page.goto(base + "/wrapped?s=2&quieto=1", wait_until="networkidle")
-            worst = page.evaluate("""() => {
-                const card = document.querySelector('.wrapped-card.is-active');
-                const box = card.getBoundingClientRect();
-                let worst = 0;
-                card.querySelectorAll('*').forEach(e => {
-                    const r = e.getBoundingClientRect();
-                    worst = Math.max(worst, r.right - box.right, box.left - r.left);
-                });
-                return Math.max(worst, document.documentElement.scrollWidth - window.innerWidth);
-            }""")
-            check("320px: no text on card 2 goes past the screen's edge", worst <= 0.5, f"{worst:.1f}px over")
-            ctx.close()
+            # 4. Cards 2 (the big numbers) and 9 (your year) at 320 and
+            #    375px, the two sizes the big --text-3xl figures have to
+            #    fit: nothing sticks out sideways or below the card, and a
+            #    screenshot of each for a human look.
+            for width, height in ((320, 640), (375, 740)):
+                ctx = browser.new_context(viewport={"width": width, "height": height})
+                page = ctx.new_page()
+                login_page(page, "admin_w")
+                for i in (2, 9):
+                    page.goto(base + f"/wrapped?s={i}&quieto=1", wait_until="networkidle")
+                    side, below = page.evaluate("""() => {
+                        const card = document.querySelector('.wrapped-card.is-active');
+                        const box = card.getBoundingClientRect();
+                        let side = 0, below = 0;
+                        card.querySelectorAll('*').forEach(e => {
+                            const r = e.getBoundingClientRect();
+                            if (!r.width && !r.height) return;
+                            side = Math.max(side, r.right - box.right, box.left - r.left);
+                            below = Math.max(below, r.bottom - box.bottom);
+                        });
+                        return [Math.max(side, document.documentElement.scrollWidth - window.innerWidth), below];
+                    }""")
+                    check(f"{width}px: nothing on card {i} goes past the screen's edge or below the card",
+                          side <= 0.5 and below <= 0.5, f"{side:.1f}px sideways, {below:.1f}px below")
+                    page.screenshot(path=str(shots / f"wrapped-{width}-check-{i:02d}.png"))
+                ctx.close()
 
             # 5. Screenshots of every card, phone and computer.
             for width, height in ((375, 740), (1280, 860)):
@@ -1561,6 +1594,17 @@ def run_brand(app_module, tmp, ids):
     stray = sorted(set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", body)) - set())
     stray = [h for h in stray if not re.search(r"url\([^)]*" + re.escape(h), body)]
     check("no hard-coded hex colours in style.css outside :root", not stray, f"found {stray}")
+    # The same rule for page-only stylesheets (static/wrapped.css, #39).
+    # They have no :root of their own - every colour comes from style.css's
+    # variables - so ANY hex in them is a stray.
+    for extra in sorted((REPO_ROOT / "static").glob("*.css")):
+        if extra.name == "style.css":
+            continue
+        extra_body = re.sub(r"/\*.*?\*/", "", extra.read_text(encoding="utf-8"), flags=re.S)
+        extra_stray = sorted(set(re.findall(r"#[0-9A-Fa-f]{3,8}\b", extra_body)))
+        check(f"no hard-coded hex colours in {extra.name}", not extra_stray, f"found {extra_stray}")
+        check(f"no :root in {extra.name} (palette and type scale live in style.css only)",
+              ":root" not in extra_body)
     check("no leftover gold or pre-3.0.0 fonts in style.css",
           "--color-gold" not in body and "EB Garamond" not in css and "'Inter'" not in css)
 

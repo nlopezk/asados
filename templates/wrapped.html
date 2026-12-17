@@ -31,6 +31,7 @@ fmt(value, decimals) is wrapped.fmt_num, passed in by the route, so the
 page and the canvas image print numbers identically ("1.234,5").
 #}
 {% block title %}{{ window.title }}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='wrapped.css') }}?v={{ version }}">{% endblock %}
 {% block body_class %}wrapped-body{% endblock %}
 {% block navbar %}{% endblock %}
 {% block footer %}{% endblock %}
@@ -469,7 +470,6 @@ page and the canvas image print numbers identically ("1.234,5").
         // the image would come out in the fallback font.
         var fonts = Promise.all([
             document.fonts.load("800 56px Besley"),
-            document.fonts.load("900 96px Besley"),
             document.fonts.load('400 36px "Libre Franklin"'),
             document.fonts.load('700 36px "Libre Franklin"')
         ]);
@@ -554,7 +554,12 @@ page and the canvas image print numbers identically ("1.234,5").
             if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
             ctx.textAlign = "right";
             ctx.fillStyle = burdeo;
-            ctx.font = "900 96px " + BESLEY;
+            // The total, like every figure on the image, is Libre Franklin
+            // Bold, not Besley: a canvas can't ask for Besley's lining
+            // digits (font-variant-numeric doesn't reach fillText), and
+            // its default old-style ones make "1.234" look uneven. On the
+            // PAGE the total stays Besley with lining-nums, as BRAND.md has it.
+            ctx.font = "700 96px " + FRANKLIN;
             ctx.fillText(boleta.total, x + w - pad, rowY + 110);
 
             ctx.textAlign = "center";
