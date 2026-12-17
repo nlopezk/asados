@@ -89,9 +89,9 @@
                 <a href="{{ profile_url(p.user_id) }}" class="group-summary-card">
                     <span class="user-color-dot" style="background-color: {{ user_color(p.user_id) }}"></span>
                     <span class="group-summary-name">{{ p.name }}</span>
-                    <span class="group-summary-points">{{ p.total_points | round(2) }} pts</span>
+                    <span class="group-summary-points">{{ p.points }} pts</span>
                     <span class="group-summary-count">
-                        {{ p.participations_count }} asado{{ 's' if p.participations_count != 1 else '' }}
+                        {{ p.asados }} asado{{ 's' if p.asados != 1 else '' }}
                     </span>
                 </a>
             {% endfor %}

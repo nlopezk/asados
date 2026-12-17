@@ -41,6 +41,11 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import asado_record
+import formatting
+import standings
+# The Rol that means "was in charge of the fire" lives in config.py,
+# shared with the profile and standings.py: one word, one place.
+from config import FIRE_ROLE
 
 # The same SQL text app.py uses (defined in asado_record.py so this file
 # never has to import app.py - CLAUDE.md: "a new script -> never import
@@ -60,19 +65,11 @@ WINDOW_DAYS = 30
 # stays hidden.
 MIN_ASADOS = 3
 
-# The Rol that means "was in charge of the fire". Same value as
-# config.FIRE_ROLE in the Perfil PR (#38); when that lands on main,
-# use config.FIRE_ROLE here instead of this copy.
-FIRE_ROLE = "Asador"
-
-MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
-         "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-MESES_CORTOS = ["ene", "feb", "mar", "abr", "may", "jun",
-                "jul", "ago", "sep", "oct", "nov", "dic"]
 # For the "Terminaste segundo..." sentence. Past tenth, the sentence
 # says "en el lugar 11" instead (see ordinal()).
 ORDINALES = ["primero", "segundo", "tercero", "cuarto", "quinto",
              "sexto", "séptimo", "octavo", "noveno", "décimo"]
+
 
 # Which brand background each card sits on. Every pairing of text and
 # background on these cards comes from BRAND.md's contrast table:
@@ -203,26 +200,10 @@ def effective_today(environ=None):
 # ---------------------------------------------------------------------
 # FORMATTING - Chilean numbers and Spanish dates
 # ---------------------------------------------------------------------
-# Numbers are formatted HERE (not with the browser's locale) because the
-# canvas image of the Boleta must print exactly what the page shows, and
-# browsers don't agree on Spanish digit grouping (some write "1234",
-# some "1.234"). wrapped.html's JavaScript has a twin of this function
-# for the count-up animation; both always group thousands with "." and
-# use "," for decimals.
-def fmt_num(value, decimals=0):
-    """1234.5 -> '1.234,5' (decimals=1)."""
-    text = f"{float(value or 0):,.{decimals}f}"
-    return text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
-
-
-def fmt_day(d):
-    """date -> '14 de marzo'."""
-    return f"{d.day} de {MESES[d.month - 1]}"
-
-
-def fmt_short(d):
-    """date -> '3 mar'."""
-    return f"{d.day} {MESES_CORTOS[d.month - 1]}"
+# Numbers and dates are written by formatting.py (number(), day_month(),
+# short_day()): the page and the Boleta's canvas image must print the
+# same thing, so the rule lives in one place. wrapped.html's JavaScript
+# keeps a twin of formatting.number() for the count-up animation.
 
 
 def join_names(names, limit=3):
@@ -255,50 +236,19 @@ def range_text(window, today):
     running (the first 7 days of the window)."""
     if window.in_progress(today):
         return f"1 ene {window.year} – hoy"
-    return f"1 ene – {fmt_short(window.end)} {window.year}"
+    return f"1 ene – {formatting.short_day(window.end)} {window.year}"
 
 
 # ---------------------------------------------------------------------
 # RANKING - shared places, like sports tables
 # ---------------------------------------------------------------------
-def competition_ranks(points):
-    """
-    "Standard competition" ranking: 1, 2, 2, 4. People with the same
-    points share a place, and the place after a tie is skipped. Ties are
-    SHARED, never broken by name or anything else (the rule decided in
-    #32); the list still has to be printed in SOME order, so the caller
-    sorts tied people by name, for display only.
-
-    Points are compared ROUNDED to 2 decimals, the precision the app
-    stores them at, so float noise in a sum (33.0 vs 32.99999) can't
-    split a tie that everyone can see is a tie.
-
-    This is a COPY of competition_ranks() from the Resumen PR (#32), and
-    the Perfil PR (#38) has its own ranking too. When either is on main,
-    import that one here and delete this copy - two copies of "who's
-    ahead" is exactly what issue #14 wants to end.
-    """
-    rounded = [round(p, 2) for p in points]
-    return [1 + sum(1 for other in rounded if other > mine) for mine in rounded]
-
-
 def ranking(participations):
     """Everyone who took part in the period, best first:
-    [{user_id, name, points, asados, rank}]. points are rounded to 2
-    decimals before ranking (see competition_ranks)."""
-    totals = collections.defaultdict(float)
-    counts = collections.Counter()
-    names = {}
-    for p in participations:
-        totals[p["user_id"]] += p["points"] or 0
-        counts[p["user_id"]] += 1
-        names[p["user_id"]] = p["name"]
-    entries = [{"user_id": uid, "name": names[uid], "points": round(total, 2), "asados": counts[uid]}
-               for uid, total in totals.items()]
-    entries.sort(key=lambda e: (-e["points"], e["name"].casefold(), e["user_id"]))
-    for entry, rank in zip(entries, competition_ranks([e["points"] for e in entries])):
-        entry["rank"] = rank
-    return entries
+    [{user_id, name, points, asados, rank, ...}]. It's standings.table()
+    (issue #14): the same totals, rounding, shared places and listing
+    order as Resumen and the profile, so one person can't be "2nd" here
+    and "3rd" there."""
+    return standings.table(participations)
 
 
 def top(counter):
@@ -515,10 +465,10 @@ def card_mes(window, period):
     best = max(counts.values())
     winners = [m for m in months if counts[m] == best]
     return {
-        "names": join_names(MESES[m - 1].capitalize() for m in winners),
+        "names": join_names(formatting.month_name(m).capitalize() for m in winners),
         "tied": len(winners) > 1,
         "count": best,
-        "bars": [{"label": MESES_CORTOS[m - 1].capitalize(), "count": counts[m],
+        "bars": [{"label": formatting.month_name(m, short=True).capitalize(), "count": counts[m],
                   "fill": round(counts[m] / best, 3), "max": counts[m] == best} for m in months],
     }
 
@@ -535,15 +485,15 @@ def card_racha(period):
         best = max(candidates, key=lambda a: ((a["people"] or 0), (a["total_weight"] or 0), -a["date"].toordinal()))
         record = {
             "nombre": best["nombre"],
-            "date": fmt_day(best["date"]),
+            "date": formatting.day_month(best["date"]),
             "people": best["people"],
-            "kg": fmt_num(best["total_weight"], 1) if best["total_weight"] else None,
+            "kg": formatting.number(best["total_weight"], 1) if best["total_weight"] else None,
         }
     return {
         "weeks": length,
-        "from": fmt_day(mondays[0]),
-        "to": fmt_day(mondays[-1] + timedelta(days=6)),
-        "chips": [{"label": fmt_short(m), "count": per_week[m]} for m in mondays],
+        "from": formatting.day_month(mondays[0]),
+        "to": formatting.day_month(mondays[-1] + timedelta(days=6)),
+        "chips": [{"label": formatting.short_day(m), "count": per_week[m]} for m in mondays],
         "record": record,
     }
 
@@ -574,7 +524,7 @@ def card_tu_ano(window, period, ranked, member_id, member_name):
     gap = None
     if leaders and me["rank"] > 1:
         diff = round(leaders[0]["points"] - me["points"], 2)
-        gap = fmt_num(diff, 1 if diff >= 0.05 else 2)
+        gap = formatting.number(diff, 1 if diff >= 0.05 else 2)
 
     # Your Rol estrella: the one you had most; on a tie, the one worth
     # more points, so Asador beats Comensal. "Worth" is the weight FROZEN
@@ -643,15 +593,15 @@ def card_boleta(window, period, ranked, member_id, member_name, group_slug):
                  else f"Boleta del {window.label}",
         "client": member_name,
         "rows": [
-            ["Asados", fmt_num(len(my_ids))],
-            ["Veces de asador", fmt_num(sum(1 for p in mine if p["rol"] == FIRE_ROLE))],
-            ["Kg de carne compartidos", fmt_num(kg, 1)],
-            ["Cortes distintos", fmt_num(len(cuts))],
-            ["Fotos subidas por ti", fmt_num(sum(1 for f in period.fotos if f["added_by"] == member_id))],
-            ["Semanas de racha personal", fmt_num(streak)],
+            ["Asados", formatting.number(len(my_ids))],
+            ["Veces de asador", formatting.number(sum(1 for p in mine if p["rol"] == FIRE_ROLE))],
+            ["Kg de carne compartidos", formatting.number(kg, 1)],
+            ["Cortes distintos", formatting.number(len(cuts))],
+            ["Fotos subidas por ti", formatting.number(sum(1 for f in period.fotos if f["added_by"] == member_id))],
+            ["Semanas de racha personal", formatting.number(streak)],
         ],
         "total_label": "TOTAL PUNTOS",
-        "total": fmt_num(me["points"], 1),
+        "total": formatting.number(me["points"], 1),
         "total_value": me["points"],
         "code": authorization_code(group_slug, member_id, window),
         "thanks": "Gracias por su asado",
@@ -719,4 +669,4 @@ def banner(db, window, today):
     ).fetchone()[0]
     if count < MIN_ASADOS:
         return None
-    return {"count": count, "noun": window.noun, "closes": fmt_day(window.closes)}
+    return {"count": count, "noun": window.noun, "closes": formatting.day_month(window.closes)}

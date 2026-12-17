@@ -32,38 +32,9 @@ from datetime import date
 import ajustes
 import ajustes_perfil
 import badges
-from config import FIRE_ROLE
-
-ONLY_CONFIRMED = badges.ONLY_CONFIRMED
-
-MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
-          "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
-MONTHS_SHORT = ["ene", "feb", "mar", "abr", "may", "jun", "jul",
-                "ago", "sep", "oct", "nov", "dic"]
-
-
-def month_year(d, short=False):
-    """date -> "marzo 2025" (or "mar 2025" with short=True)."""
-    return f"{(MONTHS_SHORT if short else MONTHS)[d.month - 1]} {d.year}"
-
-
-def day_month(d):
-    """date -> "14 de marzo"."""
-    return f"{d.day} de {MONTHS[d.month - 1]}"
-
-
-def format_points(value):
-    """1.25 -> "1,3". One decimal and a decimal COMMA, as written in
-    Chile. One decimal is enough: at ~0.45 points an asado, two would be
-    noise, and none would hide a single asado's progress."""
-    return f"{(value or 0):.1f}".replace(".", ",")
-
-
-def initials(name):
-    """ "Don Nicola" -> "DN", "Checo" -> "C". For the round avatars."""
-    words = [w for w in (name or "").split() if w]
-    return "".join(w[0] for w in words[:2]).upper() or "?"
-
+import formatting
+import standings
+from asado_record import ONLY_CONFIRMED
 
 # ---------------------------------------------------------------------
 # SINCE WHEN HAS EACH MEMBER BEEN IN BRASA?
@@ -125,73 +96,40 @@ def group_stats(db, today):
     """
     One entry per member with at least one confirmed asado: total
     points, asados, times in charge of the fire, and points this month.
-    ONE query for the whole group (used both for the profile itself and
-    for the position).
 
-    Points are rounded to 2 decimals HERE, once, for everything below.
-    Each stored value has 2 decimals, but adding them up as binary
-    floats can land on 9.999999999999998 instead of 10.0: shown as
-    "10,0", yet one level too low with "Te faltan 0,0". Rounding the
-    sum gives back the exact 2-decimal total the stored values add up to.
+    The totals come from standings.py (issue #14), the one module that
+    says what a member's points ARE: confirmed asados only, rounded to
+    2 decimals before anything compares them (so a float sum like
+    9.999999999999998 can't show one level too low). "Puntos del mes"
+    adds up the same rows for Chile's current month, rounded the same way.
     """
+    rows = standings.load(db)
     month = today.strftime("%Y-%m")
-    rows = db.execute(
-        f"""
-        SELECT participations.user_id AS user_id,
-               SUM(participations.points) AS points,
-               COUNT(*) AS asados,
-               SUM(CASE WHEN participations.rol = ? THEN 1 ELSE 0 END) AS fire,
-               COALESCE(SUM(CASE WHEN strftime('%Y-%m', asados.date) = ?
-                                 THEN participations.points END), 0) AS points_month
-        FROM participations
-        JOIN asados ON asados.id = participations.asado_id
-        WHERE {ONLY_CONFIRMED}
-        GROUP BY participations.user_id
-        """,
-        (FIRE_ROLE, month),
-    ).fetchall()
-    stats = {}
-    for r in rows:
-        stats[r["user_id"]] = {
-            "points": round(r["points"], 2),
-            "asados": r["asados"],
-            "fire": r["fire"],
-            "points_month": round(r["points_month"], 2),
+    this_month = {}
+    for row in rows:
+        if row["date"].startswith(month):
+            this_month[row["user_id"]] = this_month.get(row["user_id"], 0.0) + (row["points"] or 0)
+    return {
+        e["user_id"]: {
+            "points": e["points"],
+            "asados": e["asados"],
+            "fire": e["fire"],
+            "points_month": round(this_month.get(e["user_id"], 0.0), 2),
         }
-    return stats
+        for e in standings.table(rows)
+    }
 
 
 def position(stats, member_id):
     """
-    The member's place in the group, with ties SHARED: 1, 2, 2, 4 - the
-    same rule as Resumen's ranking (#32, app.competition_ranks) and the
-    Wrapped (wrapped.competition_ranks), so one person can't be "2nd" on
-    Resumen and "3rd" on their own profile. The owner decided this in
-    Dec 2026 (issue #14): ties are never broken by asados, account age
-    or anything else, because that would quietly decide the competition
-    on a technicality.
-
-    The place is 1 + how many members have MORE points, which is exactly
-    standard competition ranking. Points arrive already rounded to 2
-    decimals (group_stats()), the precision the app stores and shows, so
-    a float sum a hair apart still counts as the tie everyone can see.
-
-    Members with no confirmed asado aren't ranked (None), like Resumen:
-    a position among people who never came says nothing.
+    The member's place in the group, ties SHARED (1, 2, 2, 4): the same
+    rule as Resumen and the Wrapped, because all three ask standings.py
+    (issue #14). The owner's decision (Dec 2026): a tie is never broken
+    by asados, account age or anything else.
     """
-    if member_id not in stats:
-        return None
-    mine = stats[member_id]["points"]
-    return 1 + sum(1 for m in stats if stats[m]["points"] > mine)
+    return standings.place({uid: st["points"] for uid, st in stats.items()}, member_id)
 
 
-# ---------------------------------------------------------------------
-# LEVELS ("El camino del fuego")
-# ---------------------------------------------------------------------
-# `levels` below is a list of (number, name, from-how-many-points),
-# lowest first - levels_from() turns the backoffice's `niveles` table
-# (ajustes_perfil.cargar_niveles) into it. Until Dec 2026 it was
-# config.py's LEVELS, which had exactly this shape.
 def levels_from(niveles):
     return [(n.numero, n.nombre, n.desde) for n in niveles]
 
@@ -378,7 +316,7 @@ def build(db, accounts_db, group, member_id, today):
     return {
         "id": member["id"],
         "name": member["name"],
-        "initials": initials(member["name"]),
+        "initials": formatting.initials(member["name"]),
         "arrival": arrival,
         "points": own["points"],
         "points_month": own["points_month"],

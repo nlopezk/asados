@@ -1487,7 +1487,7 @@ normalised "YYYY-MM" is ever printed back (tested with markup in
 `?mes=`). The arrow links end in `#calendario` so the reload lands on
 the calendar, not the page top.
 
-**Monday-first weeks, Spanish names** (`DIAS_SEMANA`, `MESES_NOMBRES`),
+**Monday-first weeks, Spanish names** (`DIAS_SEMANA`, `formatting.month_name()`),
 via the standard library's `calendar.Calendar(firstweekday=0)`
 (imported as `pycalendar`). The grid runs from the Monday on or before
 the 1st to the Sunday on or after the last day; neighbouring-month days
@@ -1696,6 +1696,49 @@ computer) uploads the original; the signed incoming transformation
   (signed) delivery URLs - a photo's URL is unguessable but public.
   Photos are not in `backup_db.py`'s backups (the ids are).
 
+### Standings (#14) — one module decides "who's ahead"; formatting.py writes it
+**`standings.py` is the ONE place confirmed participations become a
+ranked list of people.** Before it (Dec 2026 architecture review), four
+pages each worked it out: Resumen's ranking, the Wrapped, the profile's
+"Posición" and the home strip, with two copies of `competition_ranks()`,
+a re-typed `ONLY_CONFIRMED`, a hard-coded "Asador", and a home strip
+that compared UNrounded sums. The rules, decided with the owner:
+
+- **Confirmed only**, always: a `standings.Period(year=, semester=,
+  start=, end=)` builds the WHERE clause and always includes
+  `ONLY_CONFIRMED`; callers never write that condition or splice SQL
+  fragments. Values travel only as `?` parameters.
+- **Totals rounded to 2 decimals before anything compares them.**
+- **Ties SHARE a place, 1, 2, 2, 4** (`ranks()`, `place()`). Never
+  broken by asados, account age or anything else (the owner's rule).
+- **Listing order** (`listing_key()`): points, then display name
+  IGNORING CAPITALS (`casefold()`), then the lower member id (who joined
+  first). A neutral order, not a tie-break: tied people keep one place.
+  Resumen's sortable table uses the same tail (`COLLATE NOCASE`, id).
+- **"A cargo del fuego" = `config.FIRE_ROLE`**, counted as `fire`
+  (Resumen's template still reads it as `asador`).
+
+The interface: `load(db, period)` (the rows, oldest first: Resumen's
+movement and replay need them), `table(rows)` (the entries), `totals(db,
+period)`, `ranks()`, `place()`. Resumen builds its extras (gap,
+movement, replay, leaders) on `table()`; `wrapped.ranking()` IS
+`table()`; `profiles.group_stats()`/`position()` and
+`build_group_summary()` call it too. **A new page that shows who's
+ahead asks this module; never write another `GROUP BY` + `ORDER BY
+SUM(points)`.** Verified on a copy of the real data before merging:
+every total and place identical on Resumen (five periods), the profile,
+the Wrapped and the home strip. Tested in smoke-test section 19b (the
+rules, periods, a hostile `year`, and every page agreeing).
+
+**`formatting.py` is how numbers and dates are written**: one list of
+Spanish months (`month_name(n, short=)`, lowercase; titles call
+`.capitalize()`), `day_month`, `short_day`, `month_year`, `initials`,
+and three number styles on purpose: `number(v, decimals)` ("1.234,5",
+the Wrapped and its canvas), `compact(v)` ("4", "3,5", the Calculadora)
+and `points(v)` (always 1 decimal, the profile). It replaced seven month
+tables and two different `fmt_num()`s. The template filters `|points`,
+`|day_month`, `|month_year`, `|initials` call it. Section 19c.
+
 ### Perfil (#34) — a person's profile: points, level, badges, history
 `/perfil` (your own), `/perfil/<member_id>` (someone else in YOUR
 group) and `/perfil?vista=grupo` (your own, exactly as others see it).
@@ -1722,8 +1765,9 @@ asados"). Designed by Augusto with the committee; the decisions:
 - **"A cargo del fuego" = Rol `config.FIRE_ROLE`**
   ("Asador" only, not Co-parrillero).
 - **Position: ties are SHARED (1, 2, 2, 4)**, the same rule as
-  Resumen's ranking and the Wrapped (`profiles.position()`: 1 + how
-  many members have more points, at 2 decimals). The PR first broke
+  Resumen's ranking and the Wrapped (`profiles.position()` asks
+  `standings.place()`: 1 + how many members have more points, at 2
+  decimals; see "Standings (#14)"). The PR first broke
   ties by asados, then account age; the owner chose shared places when
   it was merged (Dec 2026), so a person shows the same place on Resumen
   and on their profile. Don't reintroduce a tie-break without asking.
@@ -1817,8 +1861,8 @@ and **not to change without asking**:
   start counting. A test adds a planned asado and checks nothing moves,
   proven to fail with the condition removed.
 - **Rankings by `SUM(points)`, ties SHARED (1, 2, 2, 4)**, compared at 2
-  decimals - #32's rule. `competition_ranks()` is a COPY of #32's; when
-  #32 or #38 is on main, import theirs and delete it (that's issue #14).
+  decimals - `wrapped.ranking()` is `standings.table()` (see "Standings
+  (#14)"); the Wrapped's own copy was deleted when #14 landed.
   Tied winners are all named, up to 3 ("A, B, C y 7 más": test data had
   ten cuts tied and the title became ten lines). Ties in the podium keep
   their shared medal and step height.
@@ -1850,7 +1894,7 @@ and **not to change without asking**:
 - **The yunta is counted by member id**, never by name: display names
   aren't unique, and two "Tito"s would pool their asados. Ids become
   names only at the end (`top_ids()`); tested with two same-name members.
-- **Numbers are formatted in Python** (`fmt_num`, "1.234,5") with a JS
+- **Numbers are formatted in Python** (`formatting.number`, "1.234,5") with a JS
   twin for the count-up, not `toLocaleString()`: browsers disagree on
   Spanish thousands grouping, and the page and image must match.
 - **`WRAPPED_HOY=YYYY-MM-DD`** pretends today for the Wrapped only, on a
@@ -2200,7 +2244,7 @@ Tested in smoke-test section 18, against a group whose answers are
 worked out by hand.
 
 ### Resumen's ranking — leader, positions and a replay (#25, #14)
-`build_ranking()` and `competition_ranks()` in app.py, the top of
+`build_ranking()` in app.py (on top of `standings.py`), the top of
 `resumen.html`, the "RESUMEN: THE RANKING" block in style.css. Designed
 with the user (mockups compared with Strava's club leaderboard), then
 checked line by line against BRAND.md - the user's rule: **nothing
@@ -2208,14 +2252,13 @@ against the brand guide**. Page order: Año/Semestre filters, leader,
 Posiciones (+ replay), headline tiles (#1), "Tabla completa".
 
 - **It follows the SAME Año/Semestre filters as the table**:
-  `resumen_page()` passes its own `where_clause`/`params` in, so the two
-  can never disagree about the period. Default is still "Todos"
+  `resumen_page()` builds ONE `standings.Period` and gives it to both, so
+  the two can never disagree about the period. Default is still "Todos"
   (Histórico), as before.
-- **Ties are SHARED: 1, 2, 2, 4** (`competition_ranks()`, comparing
+- **Ties are SHARED: 1, 2, 2, 4** (`standings.ranks()`, comparing
   points rounded to 2 decimals so float noise can't split a tie). Tied
-  people are LISTED by name but show the same place. This settles #14's
-  "what breaks a tie?" for the ranking; the home strip and a profile's
-  "Posición" still use their old rules (the rest of #14).
+  people are LISTED alphabetically but show the same place. Since #14
+  every page uses these rules: see "Standings (#14)".
 - **The leader is a dark Nogal card** (`--color-surface-earned`), the
   user's choice. It relies on BRAND.md allowing Nogal as an app surface
   for EARNED highlights in small doses (changed in the same round, its
@@ -2602,9 +2645,9 @@ same color, same action, wherever you meet it.
 Resumen's chart being independent of its own Año/Semestre filters: a
 summary that reshuffled or changed size every time someone narrowed
 the asado list below it would be a worse "who's in this group"
-snapshot, not a better one. Sorted by total points descending, same
-default as Resumen's own table, so the two "who's ahead" views never
-visually disagree with each other.
+snapshot, not a better one. Its people come from `standings.totals()`
+(#14): the same rounded totals and the same order as Resumen's ranking,
+so the two "who's ahead" views never disagree with each other.
 
 **The subtitle line ("X personas participando en Y asados desde
 YYYY") is the one place in this app that reformats a date for

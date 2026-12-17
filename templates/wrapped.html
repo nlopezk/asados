@@ -27,7 +27,7 @@ the script. No innerHTML, no |safe. The Boleta's data reaches the
 script as JSON via |tojson, which escapes <, > and & so it can't close
 its own <script> tag.
 
-fmt(value, decimals) is wrapped.fmt_num, passed in by the route, so the
+fmt(value, decimals) is formatting.number, passed in by the route, so the
 page and the canvas image print numbers identically ("1.234,5").
 #}
 {% block title %}{{ window.title }}{% endblock %}
@@ -333,7 +333,7 @@ page and the canvas image print numbers identically ("1.234,5").
     root.classList.add("wrapped-js");
     document.body.classList.add("wrapped-body-js");
 
-    // Twin of wrapped.fmt_num() in Python: thousands with ".", decimals
+    // Twin of formatting.number() in Python: thousands with ".", decimals
     // with ",". Written by hand rather than toLocaleString() because
     // browsers disagree on Spanish grouping ("1234" vs "1.234"), and the
     // count-up must end on exactly what the server printed.

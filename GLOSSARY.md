@@ -42,6 +42,15 @@ future makes it planned again. This is the moment its points are
 worked out.
 _Avoid_: validar, aprobar
 
+### Standings
+
+**Posición**:
+A member's place in the standings for a period, from their total
+points over confirmed asados. Ties share a place (1, 2, 2, 4); people
+who share one are listed alphabetically. Worked out in standings.py,
+the same on every page.
+_Avoid_: rank (fine in code), puesto, lugar (fine in Spanish UI text)
+
 ### The profile
 
 **Perfil**:
