@@ -188,7 +188,7 @@ As_app/
 │   ├── cortes.html             (beef-cut reference page)
 │   ├── herramientas.html       (the tools page: one card per tool)
 │   ├── calculadora.html        (how much meat, charcoal, bread and drinks to buy)
-│   ├── user_profile.html       (one person's stats, chart and history)
+│   ├── profile.html            (a person's profile: points, level, badges, history - #34)
 │   ├── resumen.html            (standings table, sortable + filterable)
 │   ├── wrapped.html            (Brasa Wrapped: full-screen cards + the Boleta image)
 │   ├── base_asados.html        (flat spreadsheet view + CSV export)

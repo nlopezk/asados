@@ -86,7 +86,7 @@
         </p>
         <div class="group-summary-cards">
             {% for p in group_summary.participants %}
-                <a href="{{ url_for('user_profile', user_id=p.user_id) }}" class="group-summary-card">
+                <a href="{{ profile_url(p.user_id) }}" class="group-summary-card">
                     <span class="user-color-dot" style="background-color: {{ user_color(p.user_id) }}"></span>
                     <span class="group-summary-name">{{ p.name }}</span>
                     <span class="group-summary-points">{{ p.total_points | round(2) }} pts</span>
@@ -378,7 +378,7 @@
                            "Name — Rol — 0.35 pts" run together: the points line
                            up down the card like a ledger. See .participant-list
                            in style.css. #}
-                        <a href="{{ url_for('user_profile', user_id=p.user_id) }}">
+                        <a href="{{ profile_url(p.user_id) }}">
                             <span class="user-color-dot" style="background-color: {{ user_color(p.user_id) }}"></span>{{ p.name }}
                         </a>
                         <span class="participant-rol">{{ p.rol }}</span>

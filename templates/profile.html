@@ -1,0 +1,427 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_estado.html" import estado_badge with context %}
+{% block title %}{{ p.name }}{% endblock %}
+{#
+    profile.html - a person's PROFILE within their group (issue #34).
+
+    Not a dashboard of numbers: it reads like a social game's profile.
+    It tells three things, in this order from top to bottom:
+      1. WHO YOU ARE: cover, avatar, name, level, since when.
+      2. WHAT YOU'VE ACHIEVED: the points band, the badges and "Su
+         historia".
+      3. WHAT'S NEXT: "Lo que viene" (only on your own profile).
+    The important part comes first; detail opens on a tap (the bottom
+    sheets, and the "Ver todas" foldouts).
+
+    Variables from app.py (render_profile()):
+      p             everything profiles.build() computed (profiles.py)
+      is_own        it's YOUR profile and you aren't viewing it "as the group"
+      group_view    it's your profile in "Ver como el grupo" mode
+      history       every participation ("Todos sus asados" section)
+      chart_data    the asados-per-month chart from the old page
+
+    Rules kept here:
+      * Only the DISPLAY name is shown, never the username (the login):
+        CLAUDE.md, "Display name vs. login username".
+      * Jinja escapes every text people type (names, asado names). The
+        little JavaScript below never builds HTML from text: it only
+        opens and closes sheets.
+      * Colours only through style.css variables, no hex here.
+    User-facing text is Spanish; identifiers and comments are English.
+#}
+
+{% block content %}
+{# A round medal. `mystery` = the "?" of the next badge to earn.
+   Unearned ones are drawn with their icon dimmed ("pending" style).
+   The medal is decorative (aria-hidden): the badge's name is always
+   written beside or under it. #}
+{% macro medal(b, large=False, mystery=False) -%}
+<span class="medal medal-{{ b.tier if b.earned else 'pending' }}{% if large %} medal-large{% endif %}" aria-hidden="true">
+    {%- if mystery %}<span class="medal-mystery">?</span>{% else %}{{ icon(b.icon) }}{% endif -%}
+</span>
+{%- endmacro %}
+
+{# What's still missing for a badge: "Te faltan 2 asados" on your own
+   profile, "Le falta 1 asado" on someone else's. When there's nothing
+   true to count (badges.py sets missing_text to None: e.g. no arrival
+   date yet), the badge's rule is shown instead. #}
+{% macro missing(b) -%}
+{%- if b.missing_text -%}
+{{ 'Te' if is_own else 'Le' }} falta{{ 'n' if b.missing_count != 1 }} {{ b.missing_text }}
+{%- else -%}
+{{ b.rule }}
+{%- endif -%}
+{%- endmacro %}
+
+{# A thin progress bar. The width goes in style="" because it's each
+   person's data, not a fixed style (same case as user_color()'s dots;
+   the editor may flag it as invalid CSS because of the {{ }}, a false
+   warning). Decorative: the text beside it always says what's missing. #}
+{% macro bar(progress, cls="") -%}
+<span class="profile-bar {{ cls }}" aria-hidden="true"><span class="profile-bar-fill" style="width: {{ (progress * 100) | round(1) }}%"></span></span>
+{%- endmacro %}
+
+<div class="profile">
+
+    {% if group_view %}
+        {# "Ver como el grupo" mode: the page below is EXACTLY what
+           someone else sees (same code, with is_own False). This notice
+           is the only thing added. #}
+        <p class="profile-notice">{{ icon("eye") }}Así te ve el grupo · <a href="{{ url_for('own_profile') }}">Volver</a></p>
+    {% endif %}
+
+    {# ---- 1. COVER ----
+       A burgundy band with a dotted stitch (::after in style.css). The
+       "BRASA" is the official logotype file in Cuero, never the word
+       typed in a font (BRAND.md, section 5). The "Privacidad y avisos"
+       gear comes with issue #35. #}
+    <header class="profile-cover">
+        <img class="profile-cover-logo" src="{{ url_for('static', filename='brand/brasa-logotipo-cuero.svg') }}"
+             alt="Brasa" width="110" height="14">
+    </header>
+
+    {# ---- 2. IDENTITY ---- #}
+    <section class="profile-identity">
+        {# Initials for now; a profile photo comes later. #}
+        <div class="profile-avatar" aria-hidden="true">{{ p.initials }}</div>
+        <h1 class="profile-name">{{ p.name }}</h1>
+
+        <button type="button" class="profile-rank" data-opens="sheet-path" aria-haspopup="dialog">
+            <span class="profile-rank-text">{{ p.level.name }} · Nivel {{ p.level.number }}{{ icon("chevron-right") }}</span>
+            {{ bar(p.level.progress) }}
+            <span class="visually-hidden">
+                {% if p.level.next_name %}Faltan {{ p.level.missing | points }} puntos para {{ p.level.next_name }}.{% else %}Nivel máximo.{% endif %}
+                Ver El camino del fuego.
+            </span>
+        </button>
+
+        <p class="profile-context">
+            {{ g.group["name"] }}{% if p.arrival %} · en Brasa desde {{ p.arrival | month_year }}{% endif %}
+        </p>
+
+        <div class="profile-actions">
+            {% if is_own %}
+                {# "Editar perfil" goes to Configuración for now, which is
+                   where the name and password are changed today. The new
+                   personal data comes with issue #35. #}
+                <a href="{{ url_for('config_page') }}" class="profile-button profile-button-outline">{{ icon("pencil") }}Editar perfil</a>
+                <a href="{{ url_for('own_profile', vista='grupo') }}" class="profile-button profile-button-filled">{{ icon("eye") }}Ver como el grupo</a>
+            {% else %}
+                {# Goes to creating an asado. A real invitation (notifying
+                   the person) depends on issues #35 and #36. #}
+                <a href="{{ url_for('new_asado') }}" class="profile-button profile-button-filled">{{ icon("plus") }}Invitar a un asado</a>
+            {% endif %}
+        </div>
+    </section>
+
+    {# ---- 3. POINTS BAND ----
+       The star of the page. Three columns; the wider middle one is a
+       button that opens El camino del fuego. #}
+    <section class="profile-points" aria-label="Puntos">
+        <div class="profile-points-side">
+            <span class="profile-points-num">{{ p.asados }}</span>
+            <span class="profile-points-label">{{ 'Asado' if p.asados == 1 else 'Asados' }}</span>
+        </div>
+        <button type="button" class="profile-points-center" data-opens="sheet-path" aria-haspopup="dialog">
+            <span class="profile-points-label">Puntos</span>
+            <span class="profile-points-total">{{ p.points | points }}</span>
+            <span class="profile-pills">
+                {% if p.position %}<span class="profile-pill profile-pill-position">{{ p.position }}.º del grupo</span>{% endif %}
+                {% if p.points_month > 0 %}<span class="profile-pill profile-pill-month">▲ {{ p.points_month | points }} este mes</span>{% endif %}
+            </span>
+        </button>
+        <div class="profile-points-side">
+            <span class="profile-points-num">{{ p.fire }}</span>
+            <span class="profile-points-label">A cargo del fuego</span>
+        </div>
+    </section>
+
+    {# ---- 4. BADGES ---- #}
+    <section class="profile-section">
+        <div class="profile-section-head">
+            <h2 class="profile-title">Insignias</h2>
+            <span class="profile-note">{{ p.earned_count }} de {{ p.badges | length }}</span>
+        </div>
+        <p class="profile-note">Toca una para ver su historia.</p>
+        <ul class="medal-row">
+            {% for b in p.recent_badges %}
+                <li>
+                    <button type="button" class="medal-button" data-opens="sheet-badge-{{ b.id }}" aria-haspopup="dialog">
+                        {{ medal(b) }}<span class="medal-name">{{ b.name }}</span>
+                    </button>
+                </li>
+            {% endfor %}
+            {% if p.next_badge %}
+                <li>
+                    <button type="button" class="medal-button" data-opens="sheet-badge-{{ p.next_badge.id }}" aria-haspopup="dialog">
+                        {{ medal(p.next_badge, mystery=True) }}<span class="medal-name">Próxima</span>
+                    </button>
+                </li>
+            {% endif %}
+        </ul>
+        {# "Ver todas": a native <details>, no JavaScript (same tool as the
+           home page's calendar). #}
+        <details class="profile-more">
+            <summary>Ver todas</summary>
+            <ul class="medal-row medal-row-all">
+                {% for b in p.badges %}
+                    <li>
+                        <button type="button" class="medal-button" data-opens="sheet-badge-{{ b.id }}" aria-haspopup="dialog">
+                            {{ medal(b) }}<span class="medal-name">{{ b.name }}</span>
+                        </button>
+                    </li>
+                {% endfor %}
+            </ul>
+        </details>
+    </section>
+
+    {# ---- 5. LO QUE VIENE (your own profile only) ---- #}
+    {% if is_own %}
+        <section class="profile-next" aria-labelledby="profile-next-label">
+            <span class="profile-next-label" id="profile-next-label">Lo que viene</span>
+            {% if p.next_badge %}
+                {% if p.next_badge.missing_text %}
+                    <p class="profile-next-sentence">{{ missing(p.next_badge) }} para <em>{{ p.next_badge.name }}</em></p>
+                {% else %}
+                    <p class="profile-next-sentence">Próxima insignia: <em>{{ p.next_badge.name }}</em>. {{ p.next_badge.rule }}</p>
+                {% endif %}
+                {{ bar(p.next_badge.progress, "profile-bar-wide") }}
+            {% else %}
+                <p class="profile-next-sentence">Tienes todas las insignias. Leyenda total.</p>
+            {% endif %}
+            {% if p.anniversary %}
+                {% set anniversary_date, years = p.anniversary %}
+                <p class="profile-next-sub">Y el {{ anniversary_date | day_month }} cumples {{ years }} año{{ 's' if years != 1 }} en Brasa.</p>
+            {% endif %}
+        </section>
+    {% endif %}
+
+    {# ---- 6. SU HISTORIA ----
+       A timeline, newest first. The dot's colour says which kind of
+       milestone it is (prize, arrival/anniversary, first time), but
+       NEVER alone: the sentence says it too, for anyone who can't tell
+       the colours apart. #}
+    {% macro milestone_list(items) -%}
+    <ol class="milestones">
+        {% for m in items %}
+            <li class="milestone milestone-{{ m.kind }}">
+                <span class="milestone-date">{{ m.date | month_year(true) }}</span>
+                <span class="milestone-text">{{ m.text }}</span>
+            </li>
+        {% endfor %}
+    </ol>
+    {%- endmacro %}
+    <section class="profile-section">
+        <h2 class="profile-title">Su historia</h2>
+        {% if p.milestones %}
+            {{ milestone_list(p.milestones[:4]) }}
+            {% if p.milestones | length > 4 %}
+                <details class="profile-more">
+                    <summary>Ver toda la historia</summary>
+                    {{ milestone_list(p.milestones[4:]) }}
+                </details>
+            {% endif %}
+        {% else %}
+            <p class="profile-note">Todavía no hay hitos. El primero llega con el primer asado.</p>
+        {% endif %}
+    </section>
+
+    {# ---- 7. COMPARTE PARRILLA CON ----
+       Each person in THEIR usual colour (user_color()), as everywhere
+       else in the app: one colour per person, everywhere. #}
+    {% if p.grill_mates %}
+        <section class="profile-section">
+            <h2 class="profile-title">Comparte parrilla con</h2>
+            <ul class="mates">
+                {% for c in p.grill_mates %}
+                    <li>
+                        <a href="{{ profile_url(c.user_id) }}" class="mate">
+                            <span class="mate-avatar" style="background-color: {{ user_color(c.user_id) }}" aria-hidden="true">{{ c.name | initials }}</span>
+                            <span class="mate-name">{{ c.name }}</span>
+                            <span class="mate-together">{{ c.together }} asado{{ 's' if c.together != 1 }} juntos</span>
+                        </a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </section>
+    {% endif %}
+
+    {# ---- TODOS SUS ASADOS ----
+       The monthly chart and the full table from the old /usuario/<id>
+       page, folded so they don't compete with everything above. #}
+    <details class="profile-more profile-all" id="profile-all">
+        <summary>Todos sus asados ({{ history | length }})</summary>
+        {% if chart_data.months | length > 0 %}
+            <div class="profile-chart-card">
+                <div id="profile-chart"></div>
+            </div>
+        {% endif %}
+        {% if history | length == 0 %}
+            <p class="empty-state">Todavía no hay participaciones registradas.</p>
+        {% else %}
+            <div class="spreadsheet-wrapper">
+                <table class="spreadsheet-table history-table">
+                    <thead>
+                        <tr><th>Fecha</th><th>Asado</th><th>Rol</th><th>Puntos</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in history %}
+                            {% set estado = asado_estado(row.status, row.date) %}
+                            <tr>
+                                <td>{{ row.date }}</td>
+                                <td><a href="{{ url_for('view_asado', asado_id=row.asado_id) }}">{{ row.nombre }}</a> {{ estado_badge(estado) }}</td>
+                                <td>{{ row.rol }}</td>
+                                <td>{{ row.points }}{% if estado != 'confirmado' %} <span class="points-estimated" title="Puntos estimados: se calculan al confirmar">est.</span>{% endif %}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </details>
+</div>
+
+{# ================= BOTTOM SHEETS =================
+   Native <dialog>s, the same tool as the Galería's photo viewer. Why
+   <dialog>? The browser already brings, with no code of ours: the dim
+   backdrop (::backdrop), closing on Esc, focus trapped inside while
+   open and handed back to the button on close. Only a little
+   JavaScript (below) is needed to open them and to close on a tap
+   outside.
+
+   Each sheet has a .sheet-body that fills it entirely: so a click whose
+   target is the <dialog> itself can only come from the dim backdrop,
+   and that click closes it. #}
+{% macro sheet_head(title_id, title) -%}
+<div class="sheet-handle" aria-hidden="true"></div>
+<div class="sheet-bar">
+    <h2 class="sheet-title" id="{{ title_id }}">{{ title }}</h2>
+    <button type="button" class="sheet-close" data-closes>{{ icon("x", label="Cerrar") }}</button>
+</div>
+{%- endmacro %}
+
+<dialog class="sheet" id="sheet-path" aria-labelledby="sheet-path-title">
+    <div class="sheet-body">
+        {{ sheet_head("sheet-path-title", "El camino del fuego") }}
+        <p class="profile-note">El nivel sube con los puntos: la suma de lo ganado en cada asado confirmado.</p>
+        <ol class="fire-path">
+            {% for n in p.fire_path %}
+                <li class="fire-path-level fire-path-{{ n.state }}">
+                    <span class="fire-path-num" aria-hidden="true">{{ n.number }}</span>
+                    <span class="fire-path-info">
+                        <span class="fire-path-name">{{ n.name }}</span>
+                        <span class="fire-path-from">Desde {{ n.start }} puntos</span>
+                    </span>
+                    <span class="fire-path-tag">
+                        {% if n.state == "passed" %}Superado
+                        {% elif n.state == "current" %}{{ 'Estás aquí' if is_own else 'Está aquí' }}
+                        {% else %}{{ 'Te' if is_own else 'Le' }} faltan {{ n.missing | points }}{% endif %}
+                    </span>
+                </li>
+            {% endfor %}
+        </ol>
+    </div>
+</dialog>
+
+{% for b in p.badges %}
+    <dialog class="sheet" id="sheet-badge-{{ b.id }}" aria-labelledby="sheet-badge-{{ b.id }}-title">
+        <div class="sheet-body">
+            {{ sheet_head("sheet-badge-" ~ b.id ~ "-title", b.name) }}
+            <div class="sheet-badge">
+                {{ medal(b, large=True) }}
+                <p class="sheet-badge-tier">Insignia de {{ b.tier_label | lower }}</p>
+                {% if b.earned %}
+                    <p class="sheet-badge-date">Ganada el {{ b.date | day_month }} de {{ b.date.year }}</p>
+                    <p class="sheet-badge-story">{{ b.story }}</p>
+                {% else %}
+                    {% if b.missing_text %}<p class="sheet-badge-date">{{ missing(b) }}</p>{% endif %}
+                    {{ bar(b.progress, "profile-bar-wide") }}
+                    <p class="sheet-badge-story">{{ b.rule }}</p>
+                {% endif %}
+                <p class="profile-note">La tiene el {{ b.rarity }} % del grupo.</p>
+            </div>
+        </div>
+    </dialog>
+{% endfor %}
+
+<script>
+(function () {
+    // Open: any button with data-opens="<sheet id>".
+    document.querySelectorAll("[data-opens]").forEach(function (button) {
+        button.addEventListener("click", function () {
+            const sheet = document.getElementById(button.dataset.opens);
+            if (sheet && sheet.showModal) { sheet.showModal(); }
+        });
+    });
+    document.querySelectorAll("dialog.sheet").forEach(function (sheet) {
+        // Close with the X.
+        sheet.querySelectorAll("[data-closes]").forEach(function (button) {
+            button.addEventListener("click", function () { sheet.close(); });
+        });
+        // Close on a tap outside: a click lands on the <dialog> itself
+        // only when the dim backdrop is tapped (the content is .sheet-body).
+        sheet.addEventListener("click", function (event) {
+            if (event.target === sheet) { sheet.close(); }
+        });
+    });
+})();
+</script>
+
+{% if chart_data.months | length > 0 %}
+    {# The asados-per-month chart, as on the old page. It's drawn the
+       FIRST time "Todos sus asados" opens, not before: inside a closed
+       <details> the container is 0 wide, and Plotly would draw a
+       squashed chart. #}
+    <script src="https://cdn.jsdelivr.net/npm/plotly.js-cartesian-dist-min@2.35.2/plotly-cartesian.min.js"></script>
+    <script>
+    (function () {
+        const CHART_DATA = {{ chart_data | tojson }};
+        const details = document.getElementById("profile-all");
+        let drawn = false;
+
+        // A "round" axis step (1, 2, 5, 10...): the axis counts whole
+        // asados, and Plotly on its own could put a gridline at 2.5.
+        function integerStep(max) {
+            if (max <= 1) return 1;
+            const raw = max / 5;
+            const magnitude = Math.pow(10, Math.floor(Math.log10(raw)));
+            const rest = raw / magnitude;
+            const round = rest <= 1 ? 1 : rest <= 2 ? 2 : rest <= 5 ? 5 : 10;
+            return Math.max(1, Math.round(round * magnitude));
+        }
+
+        function draw() {
+            if (drawn || !details.open) { return; }
+            drawn = true;
+            const style = getComputedStyle(document.documentElement);
+            const color = function (name) { return style.getPropertyValue(name).trim(); };
+            Plotly.newPlot("profile-chart", [{
+                x: CHART_DATA.months,
+                y: CHART_DATA.counts,
+                type: "bar",
+                marker: { color: CHART_DATA.color, cornerradius: 4 },
+                hovertemplate: "%{y} asado%{customdata}<extra></extra>",
+                customdata: CHART_DATA.counts.map(function (c) { return c === 1 ? "" : "s"; }),
+            }], {
+                paper_bgcolor: "transparent",
+                plot_bgcolor: "transparent",
+                font: { color: color("--color-text-muted"), family: color("--font-ui") },
+                margin: { l: 40, r: 20, t: 10, b: 60 },
+                bargap: CHART_DATA.months.length < 8 ? 0.6 : 0.3,
+                xaxis: { type: "category", tickangle: -45,
+                         gridcolor: color("--color-border"), linecolor: color("--color-border") },
+                yaxis: { title: { text: "Asados" }, rangemode: "tozero",
+                         dtick: integerStep(Math.max.apply(null, CHART_DATA.counts)), tickformat: "d",
+                         gridcolor: color("--color-border"), linecolor: color("--color-border") },
+                hovermode: "x unified",
+                dragmode: false,
+            }, { responsive: true, displayModeBar: false });
+        }
+
+        details.addEventListener("toggle", draw);
+        draw();  // in case the browser restored it already open
+    })();
+    </script>
+{% endif %}
+{% endblock %}

@@ -130,7 +130,7 @@
         <h2 id="ranking-leader-title" class="ranking-leader-name">
             {{ medal(1) }}
             {%- for person in leaders %}
-                <a href="{{ url_for('user_profile', user_id=person.user_id) }}"><span class="user-color-dot" style="background-color: {{ user_color(person.user_id) }}"></span>{{ person.name }}</a>{% if not loop.last %}<span class="ranking-leader-sep"> / </span>{% endif %}
+                <a href="{{ profile_url(person.user_id) }}"><span class="user-color-dot" style="background-color: {{ user_color(person.user_id) }}"></span>{{ person.name }}</a>{% if not loop.last %}<span class="ranking-leader-sep"> / </span>{% endif %}
             {%- endfor %}
         </h2>
         <p class="ranking-leader-points">
@@ -163,7 +163,7 @@
                     </span>
                     <div class="ranking-body">
                         <div class="ranking-line">
-                            <a class="ranking-name" href="{{ url_for('user_profile', user_id=person.user_id) }}"><span class="user-color-dot" style="background-color: {{ user_color(person.user_id) }}"></span>{{ person.name }}</a>
+                            <a class="ranking-name" href="{{ profile_url(person.user_id) }}"><span class="user-color-dot" style="background-color: {{ user_color(person.user_id) }}"></span>{{ person.name }}</a>
                             <span class="ranking-points"><span class="ranking-points-value">{{ person.points }}</span> pts</span>
                         </div>
                         {# The bar is the person's share of the LEADER's points (the
@@ -543,7 +543,7 @@
                         <tr>
                             <td class="resumen-rank">{{ loop.index }}</td>
                             <td>
-                                <a href="{{ url_for('user_profile', user_id=row.user_id) }}">
+                                <a href="{{ profile_url(row.user_id) }}">
                                     <span class="user-color-dot" style="background-color: {{ user_color(row.user_id) }}"></span>{{ row.name }}
                                 </a>
                             </td>

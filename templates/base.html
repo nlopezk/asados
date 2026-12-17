@@ -161,14 +161,12 @@
                    the section links. (Actividad moved in front of the name
                    for the same reason: it's a section.) #}
                 <span class="nav-account">
-                    {# Your own name is a link to your own profile page.
-                       Marked current only on YOUR profile, not on someone
-                       else's (request.view_args holds the URL's user_id).
-                       title= shows the full name on hover when a long one
-                       is cut short with "…" by .nav-username's width cap. #}
-                    <a href="{{ url_for('user_profile', user_id=g.user_id) }}"
-                       class="nav-username {% if request.endpoint == 'user_profile' and request.view_args.get('user_id') == g.user_id %}nav-current{% endif %}"
-                       title="{{ g.name }} - mi perfil">{{ icon("user") }}{{ g.name }}</a>
+                    {# Your name is the link to YOUR profile (issue #34), /perfil.
+                       Marked current only there. title= shows the full name on
+                       hover when a long one is cut short with "…" by
+                       .nav-username's width cap. #}
+                    <a href="{{ url_for('own_profile') }}" title="{{ g.name }} · Ver mi perfil"
+                       class="nav-username {% if request.endpoint == 'own_profile' %}nav-current{% endif %}">{{ icon("user") }}{{ g.name }}</a>
                     <a href="{{ url_for('logout') }}" class="nav-link nav-link-quiet">{{ icon("log-out") }}Salir</a>
                 </span>
             </div>

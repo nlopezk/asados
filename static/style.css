@@ -57,7 +57,8 @@
     --brasa-burdeo-claro: #F1E1DC;  /* Burdeo claro - background of a selected/active thing */
     --brasa-ceniza-oscura: #6B635C; /* Ceniza oscura - secondary text, input borders */
     --brasa-verde-claro: #E3EAE2;   /* Verde claro - success message background */
-    --brasa-cobre: #A9653A;         /* Cobre - 3rd-place medal only (issue #25) */
+    --brasa-cobre: #A9653A;         /* Cobre - 3rd-place medal, and what's EARNED on the profile (#34): progress bars, milestones */
+    --brasa-cobre-oscuro: #8A4F2C;  /* Cobre oscuro (#34) - cobre that can carry small text: Pergamino on it 5.5:1, it on Banda 5.2:1 */
     --brasa-texto: #4E443D;         /* Texto secundario - long secondary text */
 
     /* ---- 2. ROLES - what every rule below actually uses ---- */
@@ -112,6 +113,24 @@
        by the cream page. Nogal is the brand's dark; its text is
        Pergamino (--color-on-accent), 13.4:1. */
     --color-photo-backdrop: var(--brasa-nogal);
+
+    /* The PROFILE page (issue #34). BRAND.md: "Earned color. Extra color
+       is for things the group earns: medals, records, streaks". Cobre is
+       what you've earned or are earning (progress bars, milestones, the
+       group position pill); Verde only for good news ("▲ this month"). */
+    --color-earned: var(--brasa-cobre);              /* bars and dots: graphics only, 3.8:1 on Pergamino */
+    --color-earned-strong: var(--brasa-cobre-oscuro);/* where cobre carries small text */
+    --color-dark-surface: var(--brasa-nogal);        /* the points band, the avatar */
+    --color-on-dark-muted: var(--brasa-ceniza);      /* labels on Nogal, 10.7:1 */
+    --color-medal-gold: var(--brasa-burdeo);         /* "oro": a burgundy medal with a Cuero ring (no real gold: BRAND.md) */
+    --color-medal-gold-ring: var(--brasa-cuero);
+    --color-medal-silver: var(--brasa-nogal);
+    --color-medal-silver-ring: var(--brasa-ceniza);
+    --color-medal-bronze: var(--brasa-cobre);
+    --color-medal-bronze-ring: var(--brasa-pergamino);
+    /* The dim layer behind a bottom sheet: Nogal at 55%, so the page
+       still shows through but clearly steps back. */
+    --color-scrim: color-mix(in srgb, var(--brasa-nogal) 55%, transparent);
     /* The BACKOFFICE's header (staff only, /backoffice): Nogal instead
        of the group site's Burdeo, so you can always tell at a glance
        you're in the place where a change reaches EVERY group. Its text
@@ -154,6 +173,7 @@
     --text-xl: 1.5rem;      /* 24px - meat icons */
     --text-2xl: 1.75rem;    /* 28px - page titles */
     --text-3xl: 2.5rem;     /* 40px - big numbers on stat tiles (Besley Black) */
+    --text-4xl: 2.875rem;   /* 46px - THE number of the profile: total points (Besley Black, #34) */
     /* ---- CORNER RADII ----
        Three: small for controls, medium for panels, fully round for
        chips and tags. Consistent corners are much of what makes a UI
@@ -484,20 +504,6 @@ hr {
 
 /* Your name in the account group is a link to your profile: same hover
    and same Cuero "you are here" mark as the section links. */
-.nav-username:hover {
-    background-color: rgba(255, 255, 255, 0.1);
-    color: var(--color-on-accent);
-    opacity: 1;
-}
-
-.nav-username.nav-current,
-.nav-username.nav-current:visited {
-    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
-    color: var(--color-highlight-on-accent);
-    border-radius: 0;
-    opacity: 1;
-}
-
 .nav-link-add.nav-current,
 .nav-link-add.nav-current:visited {
     box-shadow: inset 0 -3px 0 0 var(--color-highlight-on-accent);
@@ -604,6 +610,23 @@ hr {
     text-overflow: ellipsis;
     white-space: nowrap;
     vertical-align: middle;
+}
+
+/* Hover and "current" for the name come AFTER the base rule above on
+   purpose: they're the same specificity as ".nav-username:visited",
+   so source order is what lets them win (smoke-tested). */
+.nav-username:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--color-on-accent);
+    opacity: 1;
+}
+
+.nav-username.nav-current,
+.nav-username.nav-current:visited {
+    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
+    color: var(--color-highlight-on-accent);
+    border-radius: 0;
+    opacity: 1;
 }
 
 /* --- Navbar: collapsed "☰" presentation on narrow screens ---
@@ -2497,28 +2520,10 @@ button:hover {
     }
 }
 
-/* --- User profile page --- */
-.profile-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 18px;
-}
-
-/* Bigger than the inline .user-color-dot used in lists/tables (that
-   one sits beside small text; this one sits beside an h2) — same
-   role, same shared get_user_color() source, just scaled up for a
-   page header instead of a table row. */
-.profile-color-dot {
-    display: inline-block;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    box-shadow: 0 0 0 2px var(--color-surface);
-    flex-shrink: 0;
-}
-
-/* Stat tile row: label (small, muted, uppercase — same "book's own
+/* --- Stat tiles ---
+   Used by the old /usuario/<id> page, which became the profile (#34),
+   and by Resumen's headline tiles (#1).
+   Stat tile row: label (small, muted, uppercase — same "book's own
    section label" treatment this app already uses for filter/column
    labels) + value (large, semibold, the app's heading serif). Follows
    the dataviz skill's stat-tile contract: PROPORTIONAL figures on the
@@ -4637,6 +4642,859 @@ body > main {
     color: var(--color-accent-text);
 }
 
+
+/* =====================================================================
+   PROFILE (issue #34) - /perfil and /perfil/<id>, templates/profile.html
+   ---------------------------------------------------------------------
+   A person's profile within their group, like a social game's: few
+   cards, grouping by space, dividers and backgrounds.
+   Colours: :root roles only. Cobre (--color-earned) is "what you earn"
+   (bars, milestones, the position pill); Verde only for good news
+   ("▲ este mes"); Burdeo for what's active and for titles.
+   Width: one column, 680px at most, centred; no fixed widths, so it
+   works the same at 320px.
+   ===================================================================== */
+.profile {
+    max-width: 680px;
+    margin: 0 auto;
+}
+
+/* The "Ver como el grupo" notice. */
+.profile-notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45em;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: var(--radius-s);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);   /* Burdeo on Burdeo claro, 9.1:1 */
+    font-size: var(--text-s);
+    font-weight: 600;
+}
+
+.profile-notice a,
+.profile-notice a:visited {
+    color: var(--color-accent-text);
+    text-decoration: underline;
+}
+
+/* --- 1. Cover: a burgundy band with a dotted "stitch" --- */
+.profile-cover {
+    position: relative;
+    height: 150px;
+    padding: 18px 20px;
+    border-radius: var(--radius-m);
+    background: var(--color-accent);
+}
+
+/* The stitch: a subtle dashed Cuero border (half opacity), a little
+   inside the edge, like the stitching on leather. */
+.profile-cover::after {
+    content: "";
+    position: absolute;
+    inset: 7px;
+    border: 1.5px dashed var(--color-highlight-on-accent);
+    border-radius: var(--radius-s);
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+/* The official logotype (a file, not text). Small on purpose: it's a
+   signature, not the page title. */
+.profile-cover-logo {
+    position: relative;
+    display: block;
+    width: 110px;
+    height: auto;
+}
+
+/* --- 2. Identity --- */
+.profile-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-top: -54px;            /* the avatar "rides" on the cover: half of it above */
+    text-align: center;
+}
+
+.profile-avatar {
+    position: relative;           /* above the cover's stitch */
+    display: grid;
+    place-items: center;
+    width: 108px;
+    height: 108px;
+    border-radius: 50%;
+    border: 4px solid var(--color-bg);
+    background: var(--color-dark-surface);
+    color: var(--color-highlight-on-accent);  /* Cuero on Nogal, 8.8:1 */
+    font-family: var(--font-title);
+    font-size: var(--text-3xl);
+    font-weight: 900;
+    font-variant-numeric: lining-nums;
+}
+
+.profile-name {
+    margin: 4px 0 0;
+    font-family: var(--font-title);
+    font-size: var(--text-2xl);
+    font-weight: 800;
+    color: var(--color-accent-text);
+    overflow-wrap: anywhere;      /* a long name with no spaces can't widen the page at 320px */
+}
+
+/* The rank is a button (it opens El camino del fuego) that looks like
+   a label with its bar: burgundy caps and a "›" arrow. */
+.profile-rank {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: min(280px, 100%);
+    min-height: 44px;
+    padding: 6px 10px;
+    border: none;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--color-accent-text);
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+}
+
+.profile-rank:hover {
+    background: var(--color-accent-soft);
+}
+
+.profile-rank-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2em;
+}
+
+/* A thin progress bar. The track is decoration only (Ceniza); what
+   informs is the Cobre fill (3.8:1 on Pergamino, above the 3:1 a
+   graphic needs), and the text beside it always says what's missing. */
+.profile-bar {
+    display: block;
+    width: 100%;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--color-border);
+    overflow: hidden;
+}
+
+.profile-bar-fill {
+    display: block;
+    height: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--color-earned);
+}
+
+.profile-bar-wide {
+    height: 8px;
+    margin: 8px 0;
+}
+
+.profile-context {
+    margin: 0;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+/* The profile's buttons: 44px tall (one finger, one hand, at the grill
+   - BRAND.md "Readable at the grill"). :visited repeated for the same
+   reason as .nav-link (see CLAUDE.md). */
+.profile-button,
+.profile-button:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45em;
+    min-height: 44px;
+    padding: 10px 14px;           /* 14 and no more: so both buttons fit side by side at 375px */
+    border: 1.5px solid var(--color-accent);
+    border-radius: var(--radius-s);
+    font-family: var(--font-ui);
+    font-size: var(--text-m);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.profile-button:hover {
+    text-decoration: none;
+}
+
+.profile-button-outline,
+.profile-button-outline:visited {
+    background: transparent;
+    color: var(--color-accent-text);
+}
+
+.profile-button-outline:hover {
+    background: var(--color-accent-soft);
+}
+
+.profile-button-filled,
+.profile-button-filled:visited {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+}
+
+.profile-button-filled:hover {
+    background: var(--color-accent-hover);
+    border-color: var(--color-accent-hover);
+}
+
+/* --- 3. Points band (the star of the page) ---
+   Nogal, three columns, the middle one wider. On Nogal, text is
+   Pergamino, highlights Cuero and secondary text Ceniza (BRAND.md). */
+.profile-points {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr 1fr;
+    align-items: center;
+    gap: 4px;
+    margin: 22px 0;
+    padding: 16px 8px;
+    border-radius: var(--radius-m);
+    background: var(--color-dark-surface);
+    color: var(--color-on-accent);
+}
+
+.profile-points-side,
+.profile-points-center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;                 /* lets text wrap instead of widening the column */
+    text-align: center;
+}
+
+.profile-points-num {
+    font-family: var(--font-title);
+    font-size: var(--text-2xl);
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: lining-nums;
+}
+
+.profile-points-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-on-dark-muted);
+}
+
+.profile-points-center {
+    padding: 8px 4px;
+    border: none;
+    border-inline: 1px solid color-mix(in srgb, var(--color-on-dark-muted) 30%, transparent);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.profile-points-center:hover {
+    background: color-mix(in srgb, var(--color-on-accent) 7%, transparent);
+}
+
+.profile-points-total {
+    font-family: var(--font-title);
+    font-size: var(--text-4xl);
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: lining-nums;
+    color: var(--color-highlight-on-accent);   /* Cuero on Nogal, 8.8:1 */
+}
+
+.profile-pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    margin-top: 2px;
+}
+
+.profile-pill {
+    padding: 3px 9px;
+    border-radius: var(--radius-pill);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--color-on-accent);
+}
+
+.profile-pill-position {
+    background: var(--color-earned-strong);    /* Pergamino on Cobre oscuro, 5.5:1 */
+}
+
+.profile-pill-month {
+    background: var(--color-green);            /* Pergamino on Verde, 8.2:1 */
+}
+
+/* --- Sections (Insignias, Su historia, Comparte parrilla con) ---
+   No card: space separates them. */
+.profile-section {
+    margin: 28px 0;
+}
+
+.profile-section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.profile-title {
+    margin: 0 0 2px;
+    font-family: var(--font-title);
+    font-size: var(--text-l);      /* BRAND.md "Title 2": Besley Bold 18px, Nogal */
+    font-weight: 700;
+    color: var(--color-text);
+}
+
+.profile-note {
+    margin: 0 0 10px;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+/* "Ver todas", "Ver toda la historia", "Todos sus asados": a native
+   <details>. The summary looks like a link, 44px tall for a finger. */
+.profile-more > summary {
+    display: list-item;
+    min-height: 44px;
+    padding: 12px 0;
+    color: var(--color-accent-text);
+    font-size: var(--text-s);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.profile-more > summary:hover {
+    text-decoration: underline;
+}
+
+/* --- 4. Medals ---
+   The top row is ALWAYS 5 slots (4 earned + the "?"), on one line even
+   at 320px: 5 columns that shrink (minmax(0, ...)) instead of
+   fixed-width buttons, which already wrapped onto two rows at 375px.
+   "Ver todas" instead fits as many per row as there's room for. */
+.medal-row {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 88px));
+    gap: 10px 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.medal-row-all {
+    grid-template-columns: repeat(auto-fill, minmax(72px, 88px));
+    margin-bottom: 8px;
+}
+
+.medal-button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 4px 0;
+    border: none;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    cursor: pointer;
+}
+
+.medal-button:hover {
+    background: var(--color-surface-alt);
+}
+
+/* The medal: a circle with an inner RING. Two inset shadows: the first
+   (3px) is the same colour as the fill and doesn't show; the second
+   (5px) peeks out 2px further, and that's the ring. No second element
+   needed. */
+.medal {
+    --medal-fill: var(--color-surface-alt);
+    --medal-ring: transparent;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--medal-fill);
+    box-shadow: inset 0 0 0 3px var(--medal-fill), inset 0 0 0 5px var(--medal-ring);
+}
+
+.medal .icon {
+    width: 24px;
+    height: 24px;
+}
+
+.medal-gold {
+    --medal-fill: var(--color-medal-gold);
+    --medal-ring: var(--color-medal-gold-ring);
+    color: var(--color-medal-gold-ring);       /* Cuero on Burdeo, 6.4:1 */
+}
+
+.medal-silver {
+    --medal-fill: var(--color-medal-silver);
+    --medal-ring: var(--color-medal-silver-ring);
+    color: var(--color-on-accent);             /* Pergamino on Nogal, 13.4:1 */
+}
+
+.medal-bronze {
+    --medal-fill: var(--color-medal-bronze);
+    --medal-ring: var(--color-medal-bronze-ring);
+    color: var(--color-on-accent);             /* Pergamino on Cobre, 3.9:1: fine for an icon (3:1) */
+}
+
+/* Not earned yet: Banda with a dashed border and the icon dimmed (or "?"). */
+.medal-pending {
+    border: 2px dashed var(--color-border-strong);
+    color: var(--color-text-muted);
+    box-shadow: none;
+}
+
+.medal-mystery {
+    font-family: var(--font-title);
+    font-size: var(--text-xl);
+    font-weight: 900;
+}
+
+.medal-large {
+    width: 96px;
+    height: 96px;
+}
+
+.medal-large .icon {
+    width: 44px;
+    height: 44px;
+}
+
+.medal-name {
+    max-width: 100%;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+    /* At 320px each column is ~52px and "Trotamundos" doesn't fit: it
+       hyphenates in Spanish (lang="es" in base.html), and if the
+       browser can't, it still breaks rather than run into its
+       neighbour. */
+    hyphens: auto;
+    overflow-wrap: anywhere;
+    /* Two lines at most, then "..." (the full name is in the sheet that
+       opens on a tap). */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+}
+
+/* --- 5. Lo que viene: a Banda strip, no card --- */
+.profile-next {
+    margin: 28px 0;
+    padding: 18px 20px;
+    border-radius: var(--radius-m);
+    background: var(--color-surface-alt);
+}
+
+.profile-next-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-earned-strong);         /* Cobre oscuro on Banda, 5.2:1 */
+}
+
+.profile-next-sentence {
+    margin: 6px 0 0;
+    font-family: var(--font-title);
+    font-size: var(--text-xl);
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--color-text);
+}
+
+/* The goal's name, in Burdeo and NOT italic: Besley is loaded without
+   an italic, and a browser-faked italic looks skewed. */
+.profile-next-sentence em {
+    font-style: normal;
+    color: var(--color-accent-text);
+}
+
+.profile-next-sub {
+    margin: 4px 0 0;
+    font-size: var(--text-s);
+    color: var(--color-text);
+}
+
+/* --- 6. Su historia: a vertical timeline --- */
+.milestones {
+    position: relative;
+    margin: 8px 0 0;
+    padding: 0 0 0 24px;
+    list-style: none;
+}
+
+/* The vertical line joining the dots. */
+.milestones::before {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 6px;
+    bottom: 6px;
+    width: 2px;
+    background: var(--color-border);
+}
+
+.milestone {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding-bottom: 14px;
+}
+
+/* The coloured dot; a ring in the page's colour "lifts" it off the
+   line. The colour says the kind, but the sentence says it too.
+   Default (arrival, anniversary): Cobre. */
+.milestone::before {
+    content: "";
+    position: absolute;
+    left: -24px;
+    top: 3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 3px var(--color-bg);
+    background: var(--color-earned);
+}
+
+.milestone-prize::before {
+    background: var(--color-accent);
+}
+
+.milestone-first::before {
+    background: var(--color-green);
+}
+
+.milestone-date {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--color-text-muted);
+}
+
+.milestone-text {
+    font-size: var(--text-m);
+    color: var(--color-text);
+}
+
+/* --- 7. Comparte parrilla con --- */
+.mates {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
+    margin: 8px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mate,
+.mate:visited {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 10px 6px;
+    border-radius: var(--radius-m);
+    color: var(--color-text);
+    text-align: center;
+    text-decoration: none;
+}
+
+.mate:hover {
+    background: var(--color-surface-alt);
+    text-decoration: none;
+}
+
+/* The fill is that person's colour (user_color(), in a style=""), the
+   same one they have across the app. Bold 24px Pergamino initials:
+   "large" text, and the palette gives >= 3.86:1 with Pergamino. */
+.mate-avatar {
+    display: grid;
+    place-items: center;
+    width: 60px;                  /* 60 and no less: "MA" in bold 24px barely fit in 52 */
+    height: 60px;
+    border-radius: 50%;
+    color: var(--color-on-accent);
+    font-family: var(--font-title);
+    font-size: var(--text-xl);
+    font-weight: 800;
+    font-variant-numeric: lining-nums;
+}
+
+.mate-name {
+    font-size: var(--text-s);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.mate-together {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+}
+
+/* --- Todos sus asados (folded) --- */
+.profile-all {
+    margin-top: 28px;
+    border-top: 1px solid var(--color-border);
+}
+
+/* --- Bottom sheets (<dialog class="sheet">) --- */
+.sheet {
+    width: 100%;
+    max-width: 560px;
+    max-height: 85vh;
+    max-height: 85dvh;            /* on a phone, not counting the browser's bars */
+    margin: auto auto 0;          /* stuck to the bottom, centred horizontally */
+    padding: 0;
+    border: none;
+    border-radius: calc(var(--radius-m) * 2) calc(var(--radius-m) * 2) 0 0;
+    background: var(--color-surface);
+    color: var(--color-text);
+}
+
+/* display:flex only while open: a closed <dialog> must keep the
+   display:none the browser gives it. */
+.sheet[open] {
+    display: flex;
+    animation: sheet-up 0.22s ease-out;
+}
+
+/* The dim backdrop. The first line is a fallback: some older browsers
+   don't pass :root's variables down to ::backdrop, and without it the
+   backdrop would be transparent. It's the same Nogal at 55% as
+   --color-scrim. */
+.sheet::backdrop {
+    background: rgba(43, 32, 25, 0.55);
+    background: var(--color-scrim);
+}
+
+@keyframes sheet-up {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+}
+
+/* Whoever asked their phone for less motion doesn't get the animation. */
+@media (prefers-reduced-motion: reduce) {
+    .sheet[open] {
+        animation: none;
+    }
+}
+
+/* The content fills the whole sheet: so a click whose target is the
+   <dialog> itself can only be the dim backdrop (and it closes it). */
+.sheet-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px 20px 24px;
+    padding-bottom: max(24px, env(safe-area-inset-bottom));  /* the iPhone's home bar */
+}
+
+.sheet-handle {
+    width: 40px;
+    height: 4px;
+    margin: 2px auto 8px;
+    border-radius: var(--radius-pill);
+    background: var(--color-border-strong);
+}
+
+.sheet-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+}
+
+.sheet-title {
+    margin: 0;
+    font-family: var(--font-title);
+    font-size: var(--text-l);
+    font-weight: 800;
+    color: var(--color-accent-text);
+}
+
+.sheet-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.sheet-close:hover {
+    background: var(--color-surface-alt);
+}
+
+/* El camino del fuego */
+.fire-path {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.fire-path-level {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.fire-path-num {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-variant-numeric: lining-nums;
+}
+
+.fire-path-passed .fire-path-num {
+    background: var(--color-dark-surface);
+    color: var(--color-on-accent);
+}
+
+.fire-path-current .fire-path-num {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+}
+
+.fire-path-upcoming .fire-path-num {
+    background: var(--color-surface-alt);
+    color: var(--color-text-muted);
+    box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+
+.fire-path-info {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+}
+
+.fire-path-name {
+    font-weight: 700;
+}
+
+.fire-path-current .fire-path-name {
+    color: var(--color-accent-text);
+}
+
+.fire-path-from,
+.fire-path-tag {
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+}
+
+.fire-path-tag {
+    flex-shrink: 0;
+    font-weight: 700;
+    text-align: right;
+}
+
+.fire-path-current .fire-path-tag {
+    color: var(--color-accent-text);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+/* One badge's detail */
+.sheet-badge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+}
+
+.sheet-badge .profile-bar {
+    max-width: 280px;
+}
+
+.sheet-badge-tier {
+    margin: 6px 0 0;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+}
+
+.sheet-badge-date {
+    margin: 0;
+    font-weight: 700;
+}
+
+.sheet-badge-story {
+    margin: 0 0 4px;
+}
+
+/* On a phone the cover and "Lo que viene" run edge to edge (eating
+   .container's 20px padding), as the design asks: "full width, no
+   card". */
+@media (max-width: 480px) {
+    .profile-cover {
+        margin: -20px -20px 0;
+        border-radius: 0;
+    }
+
+    .profile-next {
+        margin-inline: -20px;
+        border-radius: 0;
+    }
+
+    .profile-points {
+        padding: 14px 4px;
+    }
+}
 
 /* =====================================================================
    TOUCH SCREENS AND PHONES (UI review, 2.1.0)

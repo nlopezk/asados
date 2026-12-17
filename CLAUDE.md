@@ -725,9 +725,9 @@ yet, just one Flask app with a handful of routes:
   standings table, ONE ROW PER USER, folded under "Tabla completa".
   Filters by `?year=`/`?semester=` and sorts by `?sort=`/`?dir=`; see
   the "Resumen" sections below
-- `/usuario/<id>` (`user_profile`) — one person's own page: stat
-  tiles, a monthly asados-attended bar chart, and their full
-  participation history. See "User profiles" below
+- `/perfil`, `/perfil/<member_id>` (`own_profile`, `member_profile`)
+  — a person's profile: points, level, badges, history. See "Perfil
+  (#34)" below. `/usuario/<id>` (`user_profile`) only redirects there
 - `/fotos/firma` (`fotos_firma`, POST, JSON), `/asado/<id>/fotos`
   (`add_fotos_route`, POST), `/asado/<id>/fotos/<foto_id>/delete`
   (`delete_foto_route`, POST: uploader or admin) — the photo Galería;
@@ -1259,7 +1259,8 @@ reading as two unrelated things in opposite corners. On a phone the
 icons wrap underneath instead, via `flex-wrap` and no media query.
 
 **Detail pages carry a "← Volver" link, top right** (`.page-header` +
-`.back-link` on `view_asado.html` and `user_profile.html`). The navbar
+`.back-link` on `view_asado.html`; the old profile page had one too,
+until the profile became its own destination in #34). The navbar
 already has "Inicio", but it reads as global navigation; arriving on a
 page you clicked INTO, the thing you want is "done here, take me
 back", and that belongs beside what you were looking at — the same
@@ -1665,6 +1666,84 @@ computer) uploads the original; the signed incoming transformation
 - **Not built, on purpose**: choosing a cover, captions, private
   (signed) delivery URLs - a photo's URL is unguessable but public.
   Photos are not in `backup_db.py`'s backups (the ids are).
+
+### Perfil (#34) — a person's profile: points, level, badges, history
+`/perfil` (your own), `/perfil/<member_id>` (someone else in YOUR
+group) and `/perfil?vista=grupo` (your own, exactly as others see it).
+`profiles.py` computes everything (no Flask, tested directly in smoke-test
+section 20), `badges.py` defines and computes the badges, `profile.html`
+renders it. Replaced `/usuario/<id>`, which now only redirects (its
+monthly chart and full history live on, folded, under "Todos sus
+asados"). Designed by Augusto with the committee; the decisions:
+
+- **No new points.** Totals are `SUM(participations.points)` over
+  CONFIRMED asados only, like every other aggregate. "Puntos del mes"
+  uses Chile's month (`asado_record.today()`).
+- **Levels ("El camino del fuego") live in `config.py` as `LEVELS`**:
+  0 / 10 / 25 / 50 / 100 points. Mind the scale: one asado gives AT
+  MOST 1 point per person (~0.45 on average), so level 5 is 200+
+  asados, on purpose. Points are shown with one decimal and a comma
+  (`|points` filter). Totals are rounded to 2 decimals in
+  `profiles.group_stats()` before anything compares them, so a float
+  sum a hair under a threshold can't show one level too low.
+- **"A cargo del fuego" = Rol `config.FIRE_ROLE`**
+  ("Asador" only, not Co-parrillero).
+- **Position: ties are SHARED (1, 2, 2, 4)**, the same rule as
+  Resumen's ranking and the Wrapped (`profiles.position()`: 1 + how
+  many members have more points, at 2 decimals). The PR first broke
+  ties by asados, then account age; the owner chose shared places when
+  it was merged (Dec 2026), so a person shows the same place on Resumen
+  and on their profile. Don't reintroduce a tie-break without asking.
+- **Badges are COMPUTED on every visit, never stored** (no table, no
+  migration): they can't drift from the asados, and a new badge is one
+  line in `badges.BADGES`. Each badge's date is the asado (or event)
+  that completed it; rarity is the % of the group's members that have
+  it. `compute_group()` computes the whole group (3 queries a member),
+  needed for rarity - fine for friend-group sizes. A streak's progress
+  is the run still ALIVE (last month is this or last month), never an
+  old one; tenure badges with no arrival date show their rule, not a
+  made-up "1 día". Timestamps (`created_at`, `added_at`) become Chile
+  dates via `badges.timestamp_date()`, never by cutting the text.
+- **Code in English, words in Spanish** (NALK's rule): module, function,
+  class and CSS names are English (`profiles.py` - not `profile.py`,
+  which would shadow the standard library's `profile`); the URL
+  `/perfil` and everything a member reads stay Spanish.
+- **"En Brasa desde" = the EARLIER of the account's `created_at` and
+  the first confirmed asado.** `migrate_to_groups.py` stamped every
+  pre-v2.0 account with the migration date, so the account alone would
+  say a 2024 veteran joined in Oct 2026 and delay their anniversary
+  badges by years.
+- **Never the username**: the profile shows `name` only, and the URL
+  uses the member id, not the login (the "Display name vs. login
+  username" rule). `profile_url(member_id)` (context processor) is the
+  one place that builds a profile link; your own goes to `/perfil`.
+- **Another group's member is a 404**, for free: `db` is one group's
+  file, so the id simply isn't there. Same 404 for "doesn't exist".
+- **"Ver como el grupo" is the SAME render path** with `is_own`
+  False plus a banner, never a separate template that could drift.
+- **Your name in the navbar is the link to your profile** (`/perfil`;
+  the Herramientas change had already made it a link to `/usuario/<id>`,
+  which now redirects here, so the 1202px breakpoint didn't move). It repeats `:visited`, like every link-styled component,
+  and its "current" (Cuero) rule sits AFTER the `:visited` one: both are
+  (0,2,0), so the later one wins (smoke-tested by source order, since
+  `:visited` colours can't be read back).
+- **Bottom sheets are native `<dialog>`s** (like the photo viewer):
+  Esc, focus trap and the dim backdrop come free; ~15 lines of JS open
+  them and close on a tap outside (`.sheet-body` fills the dialog, so
+  a click whose target IS the dialog can only be the backdrop). The
+  slide-up animation is off under `prefers-reduced-motion`. One dialog
+  per badge, rendered by Jinja (no `innerHTML`).
+- **Colours (BRAND.md updated):** Cobre is "earned" (progress bars,
+  milestones, the bronze medal); `--brasa-cobre-oscuro` (#8A4F2C) is the
+  cobre that can carry small text (position pill, "LO QUE VIENE").
+  Verde stays good news only ("▲ este mes", first-time milestones).
+  "Oro" medals are burgundy with a Cuero ring - no real gold (BRAND.md).
+- **The "BRASA" on the cover is `brasa-logotipo-cuero.svg`** (copied
+  byte-identical into `static/brand/`), never typed in a font.
+- **Out of scope, each its own issue**: personal data and privacy with
+  the cover's gear (#35), notification preferences (#36), the bottom
+  navigation bar (#37). "Parrillero del mes" needs voting, which
+  doesn't exist.
 
 ### Brasa Wrapped (#39) — the June/December summary, as full-screen cards
 `wrapped.py` calculates everything (no Flask; tested directly in
@@ -2359,7 +2438,7 @@ until this feature existed — if you're looking at an old commit or an
 old comment that still says that name, it's the same palette, just
 before it was reused beyond the chart alone.
 
-### User profiles — one click from any name + color dot, anywhere
+### User profiles — HISTORY: the page before #34 (see "Perfil (#34)")
 `/usuario/<user_id>` (`user_profile()` in app.py + `user_profile.html`)
 is a person's own page: four stat tiles (Puntos Totales,
 Participaciones, Promedio x Participación, Posición), a monthly
@@ -2423,7 +2502,7 @@ to "still active, just not updated yet").
 glance, not Resumen's multi-user comparison chart; there's nothing
 here worth zooming/panning into, and the page title + chart title
 already say whose counts these are. `dtick` is computed client-side via
-a small `niceIntegerStep()` helper in `user_profile.html` rather than
+a small integer-step helper (now `integerStep()` in `profile.html`) rather than
 left to Plotly's own auto-ticking — the y-axis is always a whole count
 of asados, and Plotly's default tick spacing has no idea of that and
 will happily offer a fractional gridline like 2.5 for a small max.

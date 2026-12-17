@@ -45,6 +45,7 @@ from activity_log import now_timestamp
 import asado_record
 from asado_record import parse_decimal
 import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+import profiles                     # the member profile: points, level, badges, history (issue #34)
 import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
 import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
 from accounts import (
@@ -717,6 +718,45 @@ def inject_version():
     base.html's footer can show it without every single route passing
     it through render_template() by hand."""
     return {"version": VERSION}
+
+
+@app.template_filter("points")
+def points_filter(value):
+    """{{ x | points }} -> "1,3": one decimal and a decimal comma (issue
+    #34). The rule lives in profiles.format_points(), so the page and
+    the tests use exactly the same one."""
+    return profiles.format_points(value)
+
+
+@app.template_filter("day_month")
+def day_month_filter(value):
+    """{{ date | day_month }} -> "14 de marzo"."""
+    return profiles.day_month(value)
+
+
+@app.template_filter("initials")
+def initials_filter(name):
+    """{{ name | initials }} -> "DN", for the round avatars."""
+    return profiles.initials(name)
+
+
+@app.template_filter("month_year")
+def month_year_filter(value, short=False):
+    """{{ date | month_year }} -> "marzo 2025" ("mar 2025" with short=True)."""
+    return profiles.month_year(value, short)
+
+
+@app.context_processor
+def inject_profile_url():
+    """profile_url(member_id) in every template: the address of
+    someone's profile (issue #34). Your own is /perfil, anyone else's
+    /perfil/<id>. That way a link to your own name never goes through a
+    redirect, and ONE place decides how the URL is built."""
+    def profile_url(member_id):
+        if member_id == g.get("user_id"):
+            return url_for("own_profile")
+        return url_for("member_profile", member_id=member_id)
+    return {"profile_url": profile_url}
 
 
 @app.context_processor
@@ -3089,67 +3129,23 @@ def build_user_monthly_chart_data(db, user_id):
 @login_required
 def user_profile(user_id):
     """
-    A user's own profile page — all-time stats, a personal cumulative-
-    points trend, and their full participation history. One click away
-    from anywhere a name + color dot appears (Resumen's table, the home
-    page's participant lists and its "Resumen del Grupo" strip).
+    The OLD profile address. Since issue #34 a person's page is
+    /perfil/<id> (member_profile() below); this only redirects there,
+    so bookmarks and any link still pointing here keep working.
 
-    Deliberately does NOT show `username` (the login handle) — see
-    CLAUDE.md's "Display name vs. login username" note: `username` is
-    only ever shown on the admin-only /config user-management table.
-    This page is reachable by every logged-in user about every OTHER
-    user, so it follows the same rule as everywhere else that isn't
-    that one admin table — display `name` only.
+    The function keeps its name (user_profile) on purpose, so a stray
+    url_for('user_profile', ...) doesn't break. The app's templates
+    already link straight to member_profile via profile_url().
     """
-    db = get_db()
+    return redirect(url_for("member_profile", member_id=user_id))
 
-    profile_user = db.execute("SELECT id, name FROM users WHERE id = ?", (user_id,)).fetchone()
-    if profile_user is None:
-        return "Usuario no encontrado.", 404
 
-    # COALESCE: SUM()/AVG() over zero rows return SQL NULL, not 0 — a
-    # brand-new account with no participations yet should show "0" /
-    # "still no participations" rather than crashing the template on
-    # None. COUNT() already returns 0 naturally, no COALESCE needed.
-    #
-    # Confirmed asados only, here and in the ranking below (issue #17):
-    # the tiles say what someone has EARNED, and a planned asado hasn't
-    # earned anything yet. The history table further down lists planned
-    # ones too, labelled.
-    stats = db.execute(
-        f"""
-        SELECT COUNT(participations.id) AS participations_count,
-               COALESCE(SUM(participations.points), 0) AS total_points,
-               AVG(participations.points) AS avg_points
-        FROM participations
-        JOIN asados ON asados.id = participations.asado_id
-        WHERE participations.user_id = ? AND {ONLY_CONFIRMED}
-        """,
-        (user_id,),
-    ).fetchone()
-
-    # "Posición": this user's rank in the SAME all-time, points-
-    # descending standings Resumen defaults to — among users with at
-    # least one participation (same omit-the-zeroes rule Resumen's own
-    # table already follows), so a brand-new account doesn't show a
-    # nonsensical "position" among people who've never attended anything.
-    standings = db.execute(
-        f"""
-        SELECT participations.user_id AS user_id
-        FROM participations
-        JOIN asados ON asados.id = participations.asado_id
-        WHERE {ONLY_CONFIRMED}
-        GROUP BY participations.user_id
-        ORDER BY SUM(participations.points) DESC
-        """
-    ).fetchall()
-    position = None
-    for rank, row in enumerate(standings, start=1):
-        if row["user_id"] == user_id:
-            position = rank
-            break
-
-    history = db.execute(
+def profile_history(db, member_id):
+    """Every participation of one person, planned ones included (with
+    their label), for the profile's folded "Todos sus asados" section.
+    It's the table the old /usuario/<id> page had, kept so nothing is
+    lost in the move to the new profile."""
+    return db.execute(
         """
         SELECT asados.id AS asado_id, asados.date AS date, asados.nombre AS nombre,
                asados.status AS status,
@@ -3159,19 +3155,67 @@ def user_profile(user_id):
         WHERE participations.user_id = ?
         ORDER BY asados.date DESC
         """,
-        (user_id,),
+        (member_id,),
     ).fetchall()
 
+
+def render_profile(member_id, group_view=False):
+    """
+    Builds the profile page of `member_id` (issue #34).
+
+    `is_own` = it's YOUR profile AND you didn't ask to see it "as the
+    group". It's the only thing deciding what's shown to you alone (the
+    "Editar perfil" / "Ver como el grupo" buttons and the "Lo que viene"
+    strip). ?vista=grupo sets is_own False on purpose: what you see
+    there is EXACTLY what someone else sees, because it comes from the
+    same code path, not from a separate copy that could drift.
+
+    All the computing lives in profiles.py (no Flask); this only joins
+    it to the HTTP response.
+    """
+    db = get_db()
+    data = profiles.build(db, get_accounts_db(), current_group(), member_id, asado_record.today())
+    if data is None:
+        # An id that isn't in THIS group: it may belong to another group
+        # or not exist at all. Both get the same 404, without saying
+        # which, so it never reveals who is in other groups.
+        return "Perfil no encontrado.", 404
+    mine = member_id == g.user_id
     return render_template(
-        "user_profile.html",
-        profile_user=profile_user,
-        profile_color=get_user_color(user_id),
-        stats=stats,
-        position=position,
-        total_ranked=len(standings),
-        history=history,
-        chart_data=build_user_monthly_chart_data(db, user_id),
+        "profile.html",
+        p=data,
+        is_own=mine and not group_view,
+        group_view=mine and group_view,
+        profile_color=get_user_color(member_id),
+        history=profile_history(db, member_id),
+        chart_data=build_user_monthly_chart_data(db, member_id),
     )
+
+
+@app.route("/perfil")
+@login_required
+def own_profile():
+    """Your own profile. With ?vista=grupo, your profile as the others
+    see it ("Ver como el grupo"). Any other ?vista value is ignored:
+    that's the only view there is. The URL stays Spanish (/perfil): it's
+    what members read in the address bar."""
+    return render_profile(g.user_id, group_view=request.args.get("vista") == "grupo")
+
+
+@app.route("/perfil/<int:member_id>")
+@login_required
+def member_profile(member_id):
+    """
+    Another member's profile, in the SAME group, by member id.
+
+    By id, not by username: the login is only shown in /config
+    (CLAUDE.md, "Display name vs. login username"), and putting it in
+    the URL would show it in every link. If the id is yours, it sends
+    you to /perfil, so your profile has a single address.
+    """
+    if member_id == g.user_id:
+        return redirect(url_for("own_profile"))
+    return render_profile(member_id)
 
 
 # ---------------------------------------------------------------------
