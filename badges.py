@@ -35,13 +35,13 @@ from collections import namedtuple
 from datetime import date, datetime
 
 from ajustes_perfil import TIPOS, historia, hito, regla
-from asado_record import GROUP_TIMEZONE
+from asado_record import GROUP_TIMEZONE, ONLY_CONFIRMED
 from config import FIRE_ROLE
 
-# The same literal as app.py's ONLY_CONFIRMED. Repeated rather than
-# imported because importing app.py would start the whole web app just
-# to read one string. Keep the two identical.
-ONLY_CONFIRMED = "asados.status = 'confirmado'"
+# ONLY_CONFIRMED is IMPORTED from asado_record.py, its one home. (Until
+# Dec 2026 this file re-typed the same text, with a "keep the two
+# identical" note: exactly the kind of copy that silently stops
+# matching the day the original changes.)
 
 # ---------------------------------------------------------------------
 # THE BADGES — read from the backoffice's `insignias` table

@@ -33,6 +33,8 @@ NOTHING HERE IS SAVED OR SCORED
 import math
 from dataclasses import dataclass, field
 
+import formatting   # "3,5" / "4": the decimal-comma quantities (formatting.compact)
+
 
 # =====================================================================
 # PARÁMETROS — change the calculator by editing this block only.
@@ -146,7 +148,7 @@ class Entrada:
 @dataclass
 class Resultado:
     """Everything the page shows. Quantities are plain numbers; the
-    template formats them (fmt_kg, fmt_num)."""
+    template formats them (fmt_kg, formatting.compact)."""
     personas: int
     porciones: float
     carne_total_kg: float
@@ -284,16 +286,6 @@ def leer_entrada(args):
 # Formatting for the page (Chilean style: a comma for decimals)
 # =====================================================================
 
-def fmt_num(valor):
-    """1 decimal at most, comma as the decimal mark, no ",0":
-    3.5 -> "3,5", 4.0 -> "4". Chileans write "2,5 kg", and the rest of
-    the app already accepts a comma for decimals (see parse_decimal)."""
-    redondeado = round(valor, 1)
-    if redondeado == int(redondeado):
-        return str(int(redondeado))
-    return f"{redondeado:.1f}".replace(".", ",")
-
-
 def fmt_kg(kg):
     """A weight for people buying meat: grams (to the nearest 10 g)
     under a kilo, kilos with one decimal from there up.
@@ -303,4 +295,4 @@ def fmt_kg(kg):
     # round() first, so 0.996 kg reads "1 kg" rather than "1000 g".
     if round(kg, 2) < 1:
         return f"{round(kg * 100) * 10} g"
-    return f"{fmt_num(kg)} kg"
+    return f"{formatting.compact(kg)} kg"

@@ -45,6 +45,8 @@ from activity_log import now_timestamp
 import asado_record
 from asado_record import parse_decimal
 import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+import formatting                   # numbers, dates and month names, written the Chilean way
+import standings                    # "who's ahead": totals, places, listing order (issue #14)
 import profiles                     # the member profile: points, level, badges, history (issue #34)
 import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
 import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
@@ -723,27 +725,27 @@ def inject_version():
 @app.template_filter("points")
 def points_filter(value):
     """{{ x | points }} -> "1,3": one decimal and a decimal comma (issue
-    #34). The rule lives in profiles.format_points(), so the page and
-    the tests use exactly the same one."""
-    return profiles.format_points(value)
+    #34). The rule lives in formatting.points(), so the page and the
+    tests use exactly the same one."""
+    return formatting.points(value)
 
 
 @app.template_filter("day_month")
 def day_month_filter(value):
     """{{ date | day_month }} -> "14 de marzo"."""
-    return profiles.day_month(value)
+    return formatting.day_month(value)
 
 
 @app.template_filter("initials")
 def initials_filter(name):
     """{{ name | initials }} -> "DN", for the round avatars."""
-    return profiles.initials(name)
+    return formatting.initials(name)
 
 
 @app.template_filter("month_year")
 def month_year_filter(value, short=False):
     """{{ date | month_year }} -> "marzo 2025" ("mar 2025" with short=True)."""
-    return profiles.month_year(value, short)
+    return formatting.month_year(value, short)
 
 
 @app.context_processor
@@ -1347,23 +1349,14 @@ def build_group_summary(db):
     Resumen's chart: a summary that changes shape every time someone
     narrows the asado list below it would be a worse "who's in this
     group" snapshot, not a better one. Sorted by total points
-    descending, same default as Resumen's own table.
+    descending, in the same order as Resumen's ranking (standings.py).
 
     CONFIRMED asados only (issue #17): a planned asado earns nothing yet.
     """
-    participants = db.execute(
-        f"""
-        SELECT users.id AS user_id, users.name AS name,
-               COUNT(participations.id) AS participations_count,
-               SUM(participations.points) AS total_points
-        FROM participations
-        JOIN users ON users.id = participations.user_id
-        JOIN asados ON asados.id = participations.asado_id
-        WHERE {ONLY_CONFIRMED}
-        GROUP BY users.id, users.name
-        ORDER BY total_points DESC
-        """
-    ).fetchall()
+    # The standings module decides the totals and the order (issue #14),
+    # so this strip lists people exactly like Resumen's ranking does:
+    # totals rounded to 2 decimals, tied people alphabetically.
+    participants = standings.totals(db)
 
     # Confirmed only, like everything else in this summary: "N asados
     # since YYYY" means asados that actually happened.
@@ -1380,8 +1373,6 @@ def build_group_summary(db):
 # ---------------------------------------------------------------------
 # THE HOME PAGE'S CALENDAR (issue #5)
 # ---------------------------------------------------------------------
-MESES_NOMBRES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio",
-                 "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 # Monday first: the week starts on Monday in Chile (and in Spanish-
 # speaking calendars generally), not on Sunday like a US calendar.
 DIAS_SEMANA = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
@@ -1496,11 +1487,11 @@ def build_calendar(db, mes):
     next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
     return {
         "mes": f"{year:04d}-{month:02d}",
-        "title": f"{MESES_NOMBRES[month - 1]} {year}",
+        "title": f"{formatting.month_name(month).capitalize()} {year}",
         # Month and year shown (and browsed) SEPARATELY - the user asked
         # for a year control of its own, so going back a year is one
         # click instead of twelve.
-        "month_name": MESES_NOMBRES[month - 1],
+        "month_name": formatting.month_name(month).capitalize(),
         "year": year,
         "is_current_month": (year, month) == (today.year, today.month),
         "prev_mes": f"{prev_year:04d}-{prev_month:02d}",
@@ -1770,7 +1761,7 @@ def wrapped_page():
     today, simulated = wrapped.effective_today()
     window = wrapped.current_window(today)
     if window is None:
-        message = f"El Wrapped vuelve el {wrapped.fmt_day(wrapped.next_opening(today))}."
+        message = f"El Wrapped vuelve el {formatting.day_month(wrapped.next_opening(today))}."
         if simulated:
             message += f" (Fecha simulada: {today.isoformat()})"
         return redirect(url_for("index", info=message))
@@ -1794,7 +1785,7 @@ def wrapped_page():
         still=request.args.get("quieto") == "1",
         # Numbers are formatted by wrapped.py's one function, so the page
         # and the Boleta image print them identically ("1.234,5").
-        fmt=wrapped.fmt_num,
+        fmt=formatting.number,
         simulated=today.isoformat() if simulated else None,
     )
 
@@ -2216,7 +2207,7 @@ def calculadora_page():
         gramos_por_porcion=calculadora.GRAMOS_POR_PORCION,   # for the "Cómo se calcula" line
         factor_persona=calculadora.FACTOR_PERSONA,
         fmt_kg=calculadora.fmt_kg,
-        fmt_num=calculadora.fmt_num,
+        fmt_num=formatting.compact,
     )
 
 
@@ -2713,46 +2704,21 @@ def build_resumen_kpis(db, user_id=None):
     }
 
 
-# Short Spanish month names for the race's timeline label ("mar 2026").
-# Indexed 1..12, hence the empty first slot.
-MESES_CORTOS = ["", "ene", "feb", "mar", "abr", "may", "jun",
-                "jul", "ago", "sep", "oct", "nov", "dic"]
-
-
-def competition_ranks(points):
-    """
-    "Standard competition" ranking, the one sport tables use: 1, 2, 2, 4.
-    `points` must already be sorted from highest to lowest. Two people
-    with the same points share a place, and the place after a tie is
-    skipped (two people at #2 means nobody is #3).
-
-    Ties are SHARED, never broken by name or by anything else: breaking
-    them would quietly decide the competition on a technicality. (The
-    list still has to be printed in SOME order, so tied people are
-    listed by name - but they show the same number.)
-
-    Points are compared ROUNDED to 2 decimals, the precision the app
-    stores and shows: a sum of floats can come out as 33.00000000000001
-    for one person and 33.0 for another, which would split a tie that
-    everyone can see is a tie.
-    """
-    rounded = [round(p, 2) for p in points]
-    return [1 + sum(1 for other in rounded if other > mine) for mine in rounded]
-
-
-def build_ranking(db, where_sql, params):
+def build_ranking(db, period):
     """
     The ranking at the top of Resumen (the "Ranking" redesign, issues #25
     and #14): the leader, one row per person with their place, a bar, the
     gap to whoever is ahead and how they moved since the last asado, and
     the data for the "Ver la temporada" replay.
 
-    It follows the SAME filters as the standings table (Año/Semestre),
-    passed in already built by resumen_page() as `where_sql` + `params`,
-    so the ranking and the table can never disagree about the period.
-    `where_sql` always includes ONLY_CONFIRMED (a planned asado earns
-    nothing, issue #17) and is built only from hard-coded fragments; every
-    submitted value travels in `params`.
+    It follows the SAME filters as the standings table (Año/Semestre):
+    resumen_page() builds one standings.Period and gives it to both, so
+    the ranking and the table can never disagree about the period. A
+    Period always counts confirmed asados only (issue #17).
+
+    The totals, places and listing order come from standings.table(),
+    the same rules the profile, the Wrapped and the home strip use
+    (issue #14). What's built here is Resumen's own extras on top.
 
     ONE query, every matching participation oldest first, and the rest in
     plain Python: the totals, the "before the last asado" standings and
@@ -2768,43 +2734,15 @@ def build_ranking(db, where_sql, params):
         last_asado   {"nombre", "date"} of the latest asado counted
         race         {"labels": [...], "frames": [[points per entry]...]}
     """
-    rows = db.execute(
-        f"""
-        SELECT asados.id AS asado_id, asados.nombre AS nombre, asados.date AS date,
-               users.id AS user_id, users.name AS name,
-               participations.rol AS rol, participations.points AS points
-        FROM participations
-        JOIN users ON participations.user_id = users.id
-        JOIN asados ON participations.asado_id = asados.id
-        {where_sql}
-        ORDER BY asados.date, asados.id
-        """,
-        params,
-    ).fetchall()
+    rows = standings.load(db, period)
     if not rows:
         return None
 
-    # --- Totals per person -------------------------------------------
-    people = {}
-    for row in rows:
-        person = people.setdefault(row["user_id"], {
-            "user_id": row["user_id"], "name": row["name"],
-            "points": 0.0, "asados": 0, "asador": 0,
-        })
-        person["points"] += row["points"]
-        person["asados"] += 1
-        # "Asador" is the role that grills (config.py's ROL_WEIGHTS);
-        # counting it gives the leader section its "N de asador" line.
-        if row["rol"] == "Asador":
-            person["asador"] += 1
-
-    # Same order as the table's default sort: points, highest first, then
-    # name. round() so float noise can't reorder two people on equal points.
-    entries = sorted(people.values(), key=lambda p: (-round(p["points"], 2), p["name"]))
+    # --- Totals, places and order: the shared standings (#14) ----------
+    entries = standings.table(rows)
+    # The leader card says "N de asador"; the template reads `asador`.
     for person in entries:
-        person["points"] = round(person["points"], 2)
-    for person, rank in zip(entries, competition_ranks([p["points"] for p in entries])):
-        person["rank"] = rank
+        person["asador"] = person["fire"]
 
     # --- The gap to whoever is ahead ---------------------------------
     # "a 3.4 pts de Beto": the nearest person with MORE points. Someone
@@ -2829,9 +2767,13 @@ def build_ranking(db, where_sql, params):
     for row in rows:
         if row["asado_id"] != last_id:
             before[row["user_id"]] = before.get(row["user_id"], 0.0) + row["points"]
-    before_order = sorted(before.items(), key=lambda item: (-round(item[1], 2), people[item[0]]["name"]))
-    before_rank = dict(zip([uid for uid, _ in before_order],
-                           competition_ranks([pts for _, pts in before_order])))
+    names = {p["user_id"]: p["name"] for p in entries}
+    before_entries = sorted(
+        ({"user_id": uid, "name": names[uid], "points": round(pts, 2)} for uid, pts in before.items()),
+        key=standings.listing_key,
+    )
+    before_rank = dict(zip([p["user_id"] for p in before_entries],
+                           standings.ranks([p["points"] for p in before_entries])))
     # With a single asado in the period there IS no before: everyone
     # would say "nuevo", which tells nobody anything. Show nothing then.
     show_movement = bool(before)
@@ -2864,7 +2806,7 @@ def build_ranking(db, where_sql, params):
         while row is not None and row["date"][:7] == prefix:
             running[index_of[row["user_id"]]] += row["points"]
             row = next(pending, None)
-        labels.append(f"{MESES_CORTOS[month]} {year}")
+        labels.append(f"{formatting.month_name(month, short=True)} {year}")
         frames.append([round(value, 2) for value in running])
         year, month = (year + 1, 1) if month == 12 else (year, month + 1)
 
@@ -2945,27 +2887,13 @@ def resumen_page():
     direction = requested_dir if requested_dir in ("asc", "desc") else RESUMEN_DEFAULT_DIRECTION
     direction_sql = "ASC" if direction == "asc" else "DESC"
 
-    conditions = []
-    params = []
-
-    if year_filter:
-        conditions.append("strftime('%Y', asados.date) = ?")
-        params.append(year_filter)
-
-    # 1st semester = months 01-06, 2nd = 07-12. "Ambos" is simply the
-    # absence of this filter (an empty value), exactly like every other
-    # filter in this app — no third "both" branch is needed, since not
-    # filtering IS "both".
-    if semester_filter == "1":
-        conditions.append("strftime('%m', asados.date) <= '06'")
-    elif semester_filter == "2":
-        conditions.append("strftime('%m', asados.date) >= '07'")
-
-    # Always on: a planned asado earns nothing until it's confirmed
-    # (issue #17), so it has no place in the standings.
-    conditions.append(ONLY_CONFIRMED)
-
-    where_clause = " WHERE " + " AND ".join(conditions)
+    # Which asados count: the Año/Semestre filters, always confirmed
+    # only (issue #17). ONE Period for the table AND the ranking, so the
+    # two can never disagree about the period. 1st semester = months
+    # 01-06, 2nd = 07-12; "Ambos" is simply no semester. The submitted
+    # values only ever travel as SQL parameters (see standings.Period).
+    period = standings.Period(year=year_filter or None, semester=semester_filter or None)
+    where_clause, params = period.where()
 
     # A plain JOIN (not the LEFT JOIN that BASE_ASADOS_QUERY uses): this
     # query filters and aggregates ON asados columns, so a participation
@@ -2989,7 +2917,8 @@ def resumen_page():
         JOIN asados ON participations.asado_id = asados.id
         {where_clause}
         GROUP BY users.id, users.name
-        ORDER BY {RESUMEN_SORT_COLUMNS[sort_key]} {direction_sql}, users.name ASC
+        ORDER BY {RESUMEN_SORT_COLUMNS[sort_key]} {direction_sql},
+                 users.name COLLATE NOCASE ASC, users.id ASC
         """,
         params,
     ).fetchall()
@@ -3037,23 +2966,12 @@ def resumen_page():
         kpi_person=kpi_person,
         kpi_people=kpi_people,
         # The ranking and its replay follow the SAME Año/Semestre filters
-        # as the table (same where_clause/params), so the two can never
+        # as the table (the same Period), so the two can never
         # disagree about the period. It replaced the Plotly "Puntos
         # Acumulados" line chart: the replay tells the same story (who
         # passed whom, and when) as bars that reorder - see build_ranking().
-        ranking=build_ranking(db, where_clause, params),
+        ranking=build_ranking(db, period),
     )
-
-
-# Spanish month abbreviations, index 0 = January — used only to build
-# friendly x-axis labels for build_user_monthly_chart_data() below (the
-# app's UI text is Spanish throughout, see CLAUDE.md's "Language
-# conventions"; a plain SQLite strftime('%m', ...) only ever gives a
-# zero-padded number, never a name).
-MESES_ABREVIADOS = [
-    "Ene", "Feb", "Mar", "Abr", "May", "Jun",
-    "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
-]
 
 
 def build_user_monthly_chart_data(db, user_id):
@@ -3115,7 +3033,7 @@ def build_user_monthly_chart_data(db, user_id):
     year, month = first_year, first_month
     while (year, month) <= (today.year, today.month):
         key = f"{year:04d}-{month:02d}"
-        months.append(f"{MESES_ABREVIADOS[month - 1]} {year}")
+        months.append(f"{formatting.month_name(month, short=True).capitalize()} {year}")
         counts.append(counts_by_month.get(key, 0))
         month += 1
         if month > 12:

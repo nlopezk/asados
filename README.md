@@ -159,6 +159,8 @@ As_app/
 ├── ajustes_perfil.py       <- The profile's levels and badges: read, review, save, and their wording
 ├── backoffice.py           <- The staff-only backoffice at /backoffice (its routes)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
+├── standings.py            <- "Who's ahead": totals, shared places, listing order - every page uses it (#14)
+├── formatting.py           <- Spanish months, decimal commas: how numbers and dates are written
 ├── wrapped.py              <- Brasa Wrapped: the June/December summary cards, calculated live (#39)
 ├── calculadora.py          <- Calculadora de Asado: its parameters (EDIT HERE) and its maths
 ├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at

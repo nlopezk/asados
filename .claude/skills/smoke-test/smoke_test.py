@@ -741,10 +741,10 @@ def run_planned(app_module, tmp, ids):
         profile = c.get("/perfil").get_data(as_text=True)  # admin_a's own profile (issue #34)
         gdb.commit()  # end any read snapshot so we see the app's writes
         return {
-            "summary": [tuple(r) for r in app_module.build_group_summary(gdb)["participants"]],
+            "summary": [tuple(sorted(r.items())) for r in app_module.build_group_summary(gdb)["participants"]],
             "summary_counts": (app_module.build_group_summary(gdb)["total_asados"],
                                app_module.build_group_summary(gdb)["earliest_date"]),
-            "ranking": app_module.build_ranking(gdb, " WHERE " + app_module.ONLY_CONFIRMED, []),
+            "ranking": app_module.build_ranking(gdb, app_module.standings.ALL_TIME),
             "monthly": app_module.build_user_monthly_chart_data(gdb, ids["admin_a"]),
             # The profile's points band (#34): asados, points, a cargo del
             # fuego, position pill - all must ignore a planned asado.
@@ -1310,9 +1310,6 @@ def run_wrapped(app_module, tmp, ids):
     check("without WRAPPED_HOY, today is the group's (Chile) date", wrapped.effective_today({}) == (real, False))
 
     # --- small rules ---
-    check("competition ranks: ties share a place (1, 2, 2, 4)", wrapped.competition_ranks([10, 8, 8, 5]) == [1, 2, 2, 4])
-    check("ties compare at 2 decimals (33.0 vs 32.9999999 is a tie)",
-          wrapped.competition_ranks([33.0, 32.9999999]) == [1, 1])
     fake = [{"user_id": 1, "name": "Beto", "points": 5}, {"user_id": 2, "name": "Ana", "points": 5},
             {"user_id": 3, "name": "Caro", "points": 2}]
     r = wrapped.ranking(fake)
@@ -1339,7 +1336,6 @@ def run_wrapped(app_module, tmp, ids):
     tu = wrapped.card_tu_ano(None, same_name, wrapped.ranking(same_name.participations), 1, "W")
     check("yunta is counted by member id: two members named 'Tito' don't pool (Ana, 2 asados)",
           tu["yunta"] == "Ana" and tu["together"] == 2, f"got {tu['yunta']!r}, {tu['together']}")
-    check("fmt_num writes Chilean numbers (1.234,5)", wrapped.fmt_num(1234.5, 1) == "1.234,5" and wrapped.fmt_num(42) == "42")
     check("week streak: Saturday + next Sunday are ONE week; a gap breaks the run",
           wrapped.longest_week_streak([D(2025, 3, 1), D(2025, 3, 2), D(2025, 3, 8), D(2025, 3, 22)])[0] == 2)
 
@@ -2266,7 +2262,7 @@ def run_profile(app_module, tmp, ids):
     top = level_for(1000)
     check("past the last threshold: last level, full bar, nothing missing",
           top["number"] == LEVELS[-1][0] and top["progress"] == 1.0 and top["missing"] == 0)
-    check("points are shown with one decimal and a comma (11,4)", profiles.format_points(11.4) == "11,4")
+    check("points are shown with one decimal and a comma (11,4)", __import__("formatting").points(11.4) == "11,4")
     check("29 February + 1 year -> 28 February", badges.add_years(dt.date(2024, 2, 29), 1) == dt.date(2025, 2, 28))
     # A timestamp is the CHILE date of that moment, not the server's
     # (UTC on PythonAnywhere): 02:00 UTC on 1 January is still 31
@@ -2379,9 +2375,11 @@ def run_profile(app_module, tmp, ids):
     # just the columns group_stats() reads.
     mem = sqlite3.connect(":memory:")
     mem.row_factory = sqlite3.Row
-    mem.execute("CREATE TABLE asados (id INTEGER PRIMARY KEY, date TEXT, status TEXT)")
+    mem.execute("CREATE TABLE asados (id INTEGER PRIMARY KEY, nombre TEXT, date TEXT, status TEXT)")
+    mem.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
     mem.execute("CREATE TABLE participations (user_id INTEGER, asado_id INTEGER, points REAL, rol TEXT)")
-    mem.execute("INSERT INTO asados VALUES (1, '2020-01-01', 'confirmado')")
+    mem.execute("INSERT INTO asados VALUES (1, 'Uno', '2020-01-01', 'confirmado')")
+    mem.execute("INSERT INTO users VALUES (1, 'Ana')")
     mem.execute("INSERT INTO participations VALUES (1, 1, 9.999999999999998, 'Comensal')")
     rounded = profiles.group_stats(mem, today)[1]["points"]
     mem.close()
@@ -3130,14 +3128,6 @@ def run_ranking(app_module, tmp, ids):
 
     section("19. Resumen ranking (issues #25, #14)")
 
-    # --- the pure helper ---
-    cr = app_module.competition_ranks
-    check("competition_ranks(): a tie shares the place and skips the next",
-          cr([50, 40, 40, 30]) == [1, 2, 2, 4], cr([50, 40, 40, 30]))
-    check("competition_ranks(): float noise doesn't split a tie",
-          cr([33.000000000000004, 33.0]) == [1, 1])
-    check("competition_ranks([]) -> []", cr([]) == [])
-
     # --- a group with known answers ---
     with contextlib.redirect_stdout(io.StringIO()):
         manage_groups.create("grupo-rank", "Grupo Ranking", "rk_ana", "pw-r", "Ana")
@@ -3174,8 +3164,8 @@ def run_ranking(app_module, tmp, ids):
     p, q = points(ana, asador), points(diego, comensal)
     check("(setup) a Comensal earns less than an Asador", q < p, (p, q))
 
-    where = " WHERE " + app_module.ONLY_CONFIRMED
-    r = app_module.build_ranking(db, where, [])
+    from standings import Period, ALL_TIME
+    r = app_module.build_ranking(db, ALL_TIME)
     names = [e["name"] for e in r["entries"]]
     check("order: points, then name on a tie (Ana, Beto, Diego, Caro)", names == ["Ana", "Beto", "Diego", "Caro"], names)
     check("places are shared on a tie: 1, 1, 3, 4", [e["rank"] for e in r["entries"]] == [1, 1, 3, 4])
@@ -3201,14 +3191,14 @@ def run_ranking(app_module, tmp, ids):
     check("replay: the last frame IS the final standings",
           race["frames"][-1] == [e["points"] for e in r["entries"]])
 
-    one = app_module.build_ranking(db, where + " AND asados.date = '2026-01-10'", [])
+    one = app_module.build_ranking(db, Period(start=dt.date(2026, 1, 10), end=dt.date(2026, 1, 10)))
     check("a single asado: no movement shown (nobody is 'nuevo' when everyone would be)",
           all(e["move"] is None for e in one["entries"]))
     check("a single asado: no runner-up, no margin", one["runner_up"] == [] and one["lead_margin"] is None)
-    two = app_module.build_ranking(db, where + " AND asados.date >= '2026-03-01'", [])
+    two = app_module.build_ranking(db, Period(start=dt.date(2026, 3, 1)))
     check("someone whose first asado in the period is the last one is 'nuevo'",
           {e["name"]: e["move"] for e in two["entries"]}["Beto"] == "nuevo")
-    check("no rows -> None", app_module.build_ranking(db, where + " AND 0", []) is None)
+    check("no rows -> None", app_module.build_ranking(db, Period(start=dt.date(2100, 1, 1))) is None)
     db.close()
     accounts_db.close()
 
@@ -3236,6 +3226,109 @@ def run_ranking(app_module, tmp, ids):
           and 'id="tabla"' not in flat("/resumen?semester=2"))
     jan = flat("/resumen?year=2026&semester=1")
     check("the leader section names the period", "2026, 1° (ene–jun)" in jan)
+
+
+def run_standings(app_module, tmp, ids):
+    """standings.py (issue #14): the ONE place "who's ahead" is decided.
+    A tiny in-memory group whose answers are obvious by eye, then every
+    page that shows standings is checked to agree with it."""
+    import datetime as dt
+    import standings
+    import profiles
+    from standings import Period, ALL_TIME
+
+    section("19b. standings: one rule for every page (issue #14)")
+
+    # --- the pure rules ---
+    check("ranks(): a tie shares the place and skips the next", standings.ranks([50, 40, 40, 30]) == [1, 2, 2, 4])
+    check("ranks(): float noise doesn't split a tie", standings.ranks([33.000000000000004, 33.0]) == [1, 1])
+    check("ranks([]) -> []", standings.ranks([]) == [])
+    pts = {1: 5.0, 2: 8.0, 3: 8.0, 4: 2.0}
+    check("place(): 1 + how many have more (8, 8 -> 1st; 5 -> 3rd)",
+          [standings.place(pts, m) for m in (2, 3, 1, 4)] == [1, 1, 3, 4])
+    check("place() of someone with no points is None", standings.place(pts, 99) is None)
+
+    # --- a tiny group: three people level on points, one behind ---
+    mem = sqlite3.connect(":memory:")
+    mem.row_factory = sqlite3.Row
+    mem.execute("CREATE TABLE asados (id INTEGER PRIMARY KEY, nombre TEXT, date TEXT, status TEXT)")
+    mem.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    mem.execute("CREATE TABLE participations (id INTEGER PRIMARY KEY, user_id INTEGER, asado_id INTEGER, points REAL, rol TEXT)")
+    # Names chosen so a plain sort ("Ana", "Zoe", "ana", "beto") would be
+    # wrong: ignoring capitals the two Anas come first, the older member
+    # (lower id) before the newer one.
+    mem.executemany("INSERT INTO users VALUES (?, ?)", [(1, "beto"), (2, "ana"), (3, "Ana"), (4, "Zoe")])
+    mem.executemany("INSERT INTO asados VALUES (?, ?, ?, ?)", [
+        (1, "Enero", "2026-01-10", "confirmado"),
+        (2, "Julio", "2026-07-10", "confirmado"),
+        (3, "Futuro", "2099-01-01", "planificado"),
+    ])
+    mem.executemany("INSERT INTO participations (user_id, asado_id, points, rol) VALUES (?, ?, ?, ?)", [
+        # 0.1 + 0.2 is 0.30000000000000004 as floats: must tie with 0.3.
+        (1, 1, 0.1, "Asador"), (1, 2, 0.2, "Comensal"),
+        (2, 1, 0.3, "Comensal"),
+        (3, 2, 0.3, "Asador"),
+        (4, 1, 0.25, "Comensal"),
+        (4, 3, 9.0, "Asador"),      # planned: must never count
+    ])
+    table = standings.totals(mem)
+    check("listing: points first, ties alphabetical ignoring capitals, then older member first",
+          [e["user_id"] for e in table] == [2, 3, 1, 4], [(e["name"], e["points"]) for e in table])
+    check("three-way tie at 0.3 (float noise rounded away), Zoe 4th",
+          [e["rank"] for e in table] == [1, 1, 1, 4] and table[2]["points"] == 0.3, [e["rank"] for e in table])
+    check("a planned asado counts for nothing (Zoe 0.25, 1 asado)",
+          (table[3]["points"], table[3]["asados"]) == (0.25, 1))
+    check("'a cargo del fuego' is config.FIRE_ROLE", {e["user_id"]: e["fire"] for e in table} == {1: 1, 2: 0, 3: 1, 4: 0})
+
+    # --- periods ---
+    names = lambda period: [e["name"] for e in standings.totals(mem, period)]
+    check("Period(semester='1'): January only", names(Period(semester="1")) == ["ana", "Zoe", "beto"])
+    check("Period(semester='2'): July only", names(Period(semester="2")) == ["Ana", "beto"])
+    check("Period(year=...) matches the calendar year", names(Period(year="2025")) == [] and len(names(Period(year="2026"))) == 4)
+    check("Period(start=, end=) is inclusive on both ends",
+          names(Period(start=dt.date(2026, 7, 10), end=dt.date(2026, 7, 10))) == ["Ana", "beto"])
+    check("a hostile year is only ever a parameter (no rows, no error)",
+          names(Period(year="2026' OR '1'='1")) == [])
+    check("every Period carries the confirmed-only condition",
+          all("confirmado" in Period(**kw).where()[0] for kw in ({}, {"year": "2026"}, {"start": dt.date(2026, 1, 1)})))
+
+    # --- every page agrees ---
+    summary = app_module.build_group_summary(mem)["participants"]
+    ranking = app_module.build_ranking(mem, ALL_TIME)["entries"]
+    check("home strip lists people in exactly Resumen's ranking order",
+          [p["user_id"] for p in summary] == [e["user_id"] for e in ranking] == [2, 3, 1, 4])
+    check("home strip shows the rounded totals (0.3, not 0.30000000000000004)", summary[2]["points"] == 0.3)
+    stats = profiles.group_stats(mem, dt.date(2026, 12, 17))
+    check("the profile's Posición equals the ranking's place for everyone",
+          all(profiles.position(stats, e["user_id"]) == e["rank"] for e in ranking))
+    import wrapped
+    w = wrapped.ranking([dict(r) for r in standings.load(mem, Period(start=dt.date(2026, 1, 1), end=dt.date(2026, 12, 31)))])
+    check("the Wrapped ranks a period the same way", [(e["user_id"], e["rank"]) for e in w] == [(e["user_id"], e["rank"]) for e in ranking])
+    mem.close()
+
+
+def run_formatting(app_module, tmp, ids):
+    """formatting.py: the one place numbers, dates and month names are
+    written for the group (it replaced seven month tables and two
+    fmt_num copies)."""
+    import datetime as dt
+    import formatting as f
+
+    section("19c. formatting: Spanish months, decimal commas")
+    d = dt.date(2026, 3, 14)
+    check("month_name: full and short, lowercase", (f.month_name(3), f.month_name(12, short=True)) == ("marzo", "dic"))
+    check("twelve months, each with a 3-letter short name that starts it",
+          len(f.MONTHS) == len(f.MONTHS_SHORT) == 12
+          and all(full.startswith(short) for full, short in zip(f.MONTHS, f.MONTHS_SHORT)))
+    check("day_month / short_day / month_year",
+          (f.day_month(d), f.short_day(d), f.month_year(d), f.month_year(d, short=True))
+          == ("14 de marzo", "14 mar", "marzo 2026", "mar 2026"))
+    check("number(): thousands with '.', decimals with ',' (1.234,5; 42; 1.000.000)",
+          (f.number(1234.5, 1), f.number(42), f.number(1e6), f.number(None)) == ("1.234,5", "42", "1.000.000", "0"))
+    check("compact(): at most one decimal, no ',0' (4; 3,5)", (f.compact(4.0), f.compact(3.5), f.compact(0.04)) == ("4", "3,5", "0"))
+    check("points(): always one decimal (11,4; 0,0)", (f.points(11.4), f.points(None), f.points(3)) == ("11,4", "0,0", "3,0"))
+    check("initials(): first letters of two words", (f.initials("Don Nicola"), f.initials("checo"), f.initials("")) == ("DN", "C", "?"))
+    check("a title capitalises with .capitalize() (Marzo)", f.month_name(3).capitalize() == "Marzo")
 
 
 def main():
@@ -3270,6 +3363,8 @@ def main():
         run_wrapped(app_module, tmp, ids)
         run_kpis(app_module, tmp, ids)
         run_ranking(app_module, tmp, ids)
+        run_standings(app_module, tmp, ids)
+        run_formatting(app_module, tmp, ids)
         run_profile(app_module, tmp, ids)
         run_backoffice_perfil(app_module, tmp, ids)
         if args.browser:
