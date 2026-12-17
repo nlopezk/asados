@@ -291,7 +291,7 @@ is what made the rest of the app responsive almost for free; keep
 using that pattern rather than fixed widths.
 
 **The navbar has two presentations from ONE set of links: a
-horizontal row above 1392px, a "☰" dropdown at/below it.** Previously
+horizontal row above 1202px, a "☰" dropdown at/below it.** Previously
 there was only the row, and below ~1025px it wrapped into a two- and
 three-row clump of pills — measured at **216px tall on a 375px phone
 (≈31% of the visible screen, ≈38% at 320px) before any content
@@ -299,16 +299,18 @@ appeared at all**; it's 57.5px since Brasa (3.0.0's fonts; 67px
 before). The links exist exactly once in
 `base.html` (a phone-only duplicate menu would be a second place to
 forget when adding a section); `.nav-toggle` + the
-`@media (max-width: 1392px)` block in style.css do all the switching,
+`@media (max-width: 1202px)` block in style.css do all the switching,
 and `toggleNav()` in `base.html` only ever toggles a single `.open`
 class.
 
 **On-screen order (both presentations share it): Añadir Asado, Inicio,
-Resumen, Base de Asados, Ubicaciones, Herramientas, Config, Actividad,
-then the ACCOUNT group (username + Salir) behind a thin divider.** The
+Resumen, Base (Base de Asados), Herramientas, Config, Actividad, then
+the ACCOUNT group (username + Salir) behind a thin divider.** The
 username is a LINK to your own profile (`/usuario/<g.user_id>`), marked
 current only on your own profile; Herramientas (`/herramientas`) holds
-the tools, today the Calculadora, and stays marked while you're in one. (2.1.0 moved
+the tools, today the Calculadora, and stays marked while you're in one.
+Ubicaciones has no navbar link since Dec 2026: it's a card on Config,
+and its routes are in `config_endpoints` so Config stays marked there. (2.1.0 moved
 Actividad in front of the name: it's a section, while the name and
 Salir are about the person, so they're grouped apart. The links are
 quiet text with Lucide line icons since 2.1.0, no filled pills - see
@@ -348,12 +350,14 @@ Three things here are load-bearing and easy to undo by accident:
   reason the username is capped. Measured: one clean row down to
   1240px with the longest display name AND longest group name. An
   18ch/18px name pushed it past 1300px, which would have cost 1280px
-  laptops the one-row navbar - hence the tighter cap. **Herramientas
-  (Dec 2026) moved it to 1392px**: a ninth section link, and the
-  display name became a link to your own profile (a little padding).
-  Measured: one clean row down to 1372px with the longest names, +20px.
-  The cost, accepted when it was added: 1280px and 1366px laptops now
-  get the ☰ menu. **Watch for a
+  laptops the one-row navbar - hence the tighter cap. **Dec 2026 moved
+  it DOWN to 1202px**: Herramientas was added and the display name
+  became a link to your own profile (alone that measured 1392px, which
+  would have cost 1280/1366px laptops the one-row bar), so to make room
+  the label "Base de Asados" became "Base" (the page keeps its full
+  title) and Ubicaciones left the navbar for a card on Config.
+  Measured: one clean row down to 1182px with the longest names, +20px.
+  Removing a link is the cheapest way to win width back. **Watch for a
   label wrapping INSIDE its link**: at 18ch the navbar still measured
   "one row" (77px, under the old 80px check) while "Añadir Asado" had
   broken onto two lines; the sweep now also requires every link to be
@@ -396,7 +400,7 @@ listener wasn't worth adding for it.
 `request.endpoint` (Flask's name for the view function handling the
 current request — injected into every template automatically, same as
 `g`) against small per-link lists (`home_endpoints`,
-`ubicaciones_endpoints`, `config_endpoints`, `base_asados_endpoints`).
+`config_endpoints` (which also covers Ubicaciones since Dec 2026), `base_asados_endpoints`).
 Several sections needed a LIST rather than one endpoint: Base de
 Asados also covers its own CSV export route, Ubicaciones/Config also
 cover their create/edit/delete POST routes, and "home" covers both the
@@ -2577,7 +2581,7 @@ colours and fonts don't.
   Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
   Plotly gives those buttons one text colour for every state, and Nogal
   on Burdeo is 1.4:1. Its toolbar is transparent with the page's colours.
-- **The navbar breakpoint was 1260px** (re-measured; 1392px since Herramientas; see the navbar
+- **The navbar breakpoint was 1260px** (re-measured; 1202px since Dec 2026; see the navbar
   notes for the 15ch group-name cap and why).
 - **Out of scope, on purpose, each its own issue**: the bottom menu
   (#24), podium medals/leader section (#25), selectable icon circles on

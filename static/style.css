@@ -587,14 +587,14 @@ hr {
 }
 
 /* --- Navbar: collapsed "☰" presentation on narrow screens ---
-   Note the breakpoint: 1392px, NOT the 480px used by the app's other
+   Note the breakpoint: 1202px, NOT the 480px used by the app's other
    mobile rules at the bottom of this file. Those two numbers answer
    different questions on purpose. 480px is roughly "is this a
    phone?" — the right question for stacking form rows. This one is
    "do the nav links still FIT on one line?", and that has nothing to
    do with what device you're on.
 
-   1392 isn't a guess or a convention — it's measured, and it MOVES
+   1202 isn't a guess or a convention — it's measured, and it MOVES
    WHEN THE LINKS DO. In v2.0.1 the navbar was walked down width by
    width in a real browser with the media query switched off and the
    LONGEST possible display name (which .nav-username's 14ch cap now
@@ -602,7 +602,7 @@ hr {
    wrap their own text and it jumps to 104px. 1250 was that worst case
    plus ~20px of margin (2.1.0's quiet navbar re-measured to 1218px,
    then 1240; Brasa's fonts and header re-measured to 1240px, hence
-   1260, then Herramientas + the clickable name 1392 now), because the exact pixel differs a little
+   1260; Dec 2026: 1202 now, see below), because the exact pixel differs a little
    between browsers and operating systems (font rendering), and an
    exact-to-the-pixel number already failed once — see below.
 
@@ -626,10 +626,11 @@ hr {
    down to 1240px with the longest display name AND the longest group
    name, +20px margin. Measure for a row where no label wraps INSIDE its
    own link - at 18ch the row still measured "one row" at 77px while
-   "Añadir Asado" had quietly broken onto two lines), and 1392px when
-   "Herramientas" was added and the username became a link to the
-   profile (one clean 57.5px row down to 1372px, longest names, +20px:
-   from here, 1280px and 1366px laptops get the ☰ menu) — each time
+   "Añadir Asado" had quietly broken onto two lines), and in Dec 2026
+   "Herramientas" was added, the username became a link to the
+   profile, "Base de Asados" became "Base" and Ubicaciones moved into
+   Config: one clean 57.5px row down to 1182px with the longest names,
+   +20px = 1202px — each time
    walking a real browser width by width to find the new exact
    boundary, never assumed by extrapolation. Left at any of the older
    numbers, every width between the new and old breakpoints would have
@@ -643,7 +644,7 @@ hr {
    Everything here is a narrow-screen OVERRIDE — the desktop navbar
    above is untouched and stays a plain horizontal row, which is why
    this costs nothing on a PC. */
-@media (max-width: 1392px) {
+@media (max-width: 1202px) {
     /* Lets .navbar-right drop onto its own line below the title and
        the ☰ button, instead of trying to share their row. */
     .navbar {
@@ -3933,7 +3934,7 @@ body > main {
 
     /* The ☰ button: the most-used control on a phone, was 37px tall.
        Only shown in the collapsed-menu presentation, so this can't
-       move the desktop navbar's measured breakpoint (1392px). */
+       move the desktop navbar's measured breakpoint (1202px). */
     .nav-toggle {
         min-width: 44px;
         min-height: 44px;

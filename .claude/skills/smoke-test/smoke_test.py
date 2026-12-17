@@ -1235,6 +1235,13 @@ def run_calculadora(app_module, tmp, ids):
     # navbar on every page.
     home = c.get("/").get_data(as_text=True)
     check("the navbar links to Herramientas", 'href="/herramientas"' in home)
+    # Ubicaciones moved off the navbar (Dec 2026) into a card on Config,
+    # and its page keeps Config marked as the current section.
+    cfg = c.get("/config").get_data(as_text=True)
+    check("Config links to Ubicaciones", 'href="/ubicaciones"' in cfg)
+    ubi = c.get("/ubicaciones").get_data(as_text=True)
+    check("on /ubicaciones the navbar marks Config",
+          re.search(r'href="/config"\s+class="nav-link\s+nav-current', ubi) is not None)
     tools = c.get("/herramientas")
     check("/herramientas -> 200 and links to the calculator",
           tools.status_code == 200 and 'href="/calculadora"' in tools.get_data(as_text=True))
