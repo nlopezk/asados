@@ -74,3 +74,28 @@ asados, times as asador, kilos shared, cuts, photos, streak and total
 points. The only card that can be shared or downloaded as an image.
 _Avoid_: ticket, recibo, tarjeta para compartir
 
+### Running the site
+
+**Backoffice**:
+The staff-only part of the site, at /backoffice, where settings shared
+by every group are changed: the scoring weights (and later the beef
+cuts and the Calculadora's numbers). It is not part of any group.
+_Avoid_: admin, panel de administración (a group's **admin** is a
+different thing: someone who manages their own group's members)
+
+**Staff**:
+A login allowed into the Backoffice. Site-wide, not per group, and only
+ever granted from the terminal. A staff login may belong to no group.
+_Avoid_: superadmin, admin (see Backoffice)
+
+**Categoría**:
+One option of a scored variable, with its weight: "Gas" under Cocción,
+"Comensal" under Rol. Its name is the exact text stored in the asados
+that use it.
+_Avoid_: opción (fine in Spanish UI text, but say Categoría in code and docs)
+
+**Retirada**:
+A Categoría no longer offered for new asados. It is never deleted: the
+asados that already use it keep showing it and can still be saved with
+it, at its last weight.
+_Avoid_: borrada, eliminada, desactivada

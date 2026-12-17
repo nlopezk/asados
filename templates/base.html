@@ -85,9 +85,13 @@
          while it was being written; say "curly-percent" or similar in
          words instead if this ever needs describing again. -->
     {% set home_endpoints = ['index', 'view_asado'] %}
-    {% set ubicaciones_endpoints = ['locations_page', 'create_location', 'edit_location', 'delete_location'] %}
-    {% set config_endpoints = ['config_page', 'create_user_route', 'delete_user_route', 'update_profile'] %}
+    {# Ubicaciones has no navbar link of its own since Dec 2026: it's
+       reached from a card on the Config page, so its routes count as
+       "inside Config" and keep Config marked. #}
+    {% set config_endpoints = ['config_page', 'create_user_route', 'delete_user_route', 'update_profile',
+                               'locations_page', 'create_location', 'edit_location', 'delete_location'] %}
     {% set base_asados_endpoints = ['base_asados', 'base_asados_csv'] %}
+    {% set herramientas_endpoints = ['herramientas_page', 'calculadora_page'] %}
     <!-- aria-label names this landmark: pages with page numbers have a
          second <nav> (the pagination), and a screen reader listing
          "navigation, navigation" can't tell them apart (UI review, 2.1.0). -->
@@ -137,13 +141,14 @@
                 <a href="{{ url_for('resumen_page') }}"
                    class="nav-link {% if request.endpoint == 'resumen_page' %}nav-current{% endif %}">{{ icon("trophy") }}Resumen</a>
                 <a href="{{ url_for('base_asados') }}"
-                   class="nav-link {% if request.endpoint in base_asados_endpoints %}nav-current{% endif %}">{{ icon("table-2") }}Base de Asados</a>
-                <a href="{{ url_for('locations_page') }}"
-                   class="nav-link {% if request.endpoint in ubicaciones_endpoints %}nav-current{% endif %}">{{ icon("map-pin") }}Ubicaciones</a>
+                   class="nav-link {% if request.endpoint in base_asados_endpoints %}nav-current{% endif %}">{{ icon("table-2") }}Base</a>
+                {# Herramientas: the tools (today the Calculadora). Adding
+                   this link moved the navbar's measured breakpoint - see
+                   the @media block's comment in style.css. #}
+                <a href="{{ url_for('herramientas_page') }}"
+                   class="nav-link {% if request.endpoint in herramientas_endpoints %}nav-current{% endif %}">{{ icon("wrench") }}Herramientas</a>
                 <a href="{{ url_for('config_page') }}"
                    class="nav-link {% if request.endpoint in config_endpoints %}nav-current{% endif %}">{{ icon("settings") }}Config</a>
-                {# title= shows the full name on hover when a long one is
-                   cut short with "…" by .nav-username's width cap. #}
                 <a href="{{ url_for('activity_log_page') }}"
                    class="nav-link {% if request.endpoint == 'activity_log_page' %}nav-current{% endif %}">{{ icon("history") }}Actividad</a>
                 <!-- "Salir" deliberately never gets nav-current — it isn't
@@ -156,7 +161,14 @@
                    the section links. (Actividad moved in front of the name
                    for the same reason: it's a section.) #}
                 <span class="nav-account">
-                    <span class="nav-username" title="{{ g.name }}">{{ icon("user") }}{{ g.name }}</span>
+                    {# Your own name is a link to your own profile page.
+                       Marked current only on YOUR profile, not on someone
+                       else's (request.view_args holds the URL's user_id).
+                       title= shows the full name on hover when a long one
+                       is cut short with "…" by .nav-username's width cap. #}
+                    <a href="{{ url_for('user_profile', user_id=g.user_id) }}"
+                       class="nav-username {% if request.endpoint == 'user_profile' and request.view_args.get('user_id') == g.user_id %}nav-current{% endif %}"
+                       title="{{ g.name }} - mi perfil">{{ icon("user") }}{{ g.name }}</a>
                     <a href="{{ url_for('logout') }}" class="nav-link nav-link-quiet">{{ icon("log-out") }}Salir</a>
                 </span>
             </div>

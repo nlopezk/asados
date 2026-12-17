@@ -121,7 +121,9 @@
      (--color-green/--color-green-hover), so "this button does the
      same thing as that navbar link" reads instantly instead of having
      to be inferred from the label text alone. -->
-    <a href="{{ url_for('new_asado') }}" class="primary-button primary-button-green">{{ icon("plus") }}Añadir Asado</a>
+    <div class="section-actions">
+        <a href="{{ url_for('new_asado') }}" class="primary-button primary-button-green">{{ icon("plus") }}Añadir Asado</a>
+    </div>
 </div>
 
 <!-- Flatpickr: a small, dependency-free date picker — used here for its

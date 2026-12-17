@@ -41,7 +41,6 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 import asado_record
-import config
 
 # The same SQL text app.py uses (defined in asado_record.py so this file
 # never has to import app.py - CLAUDE.md: "a new script -> never import
@@ -395,7 +394,7 @@ def load_period(db, start, end):
 
     participations = [dict(r) for r in db.execute(
         f"""SELECT participations.asado_id, participations.user_id, participations.rol,
-                   participations.points, users.name
+                   participations.rol_weight, participations.points, users.name
             FROM participations JOIN users ON users.id = participations.user_id
             WHERE participations.asado_id IN ({in_period})""", params).fetchall()]
 
@@ -578,9 +577,16 @@ def card_tu_ano(window, period, ranked, member_id, member_name):
         gap = fmt_num(diff, 1 if diff >= 0.05 else 2)
 
     # Your Rol estrella: the one you had most; on a tie, the one worth
-    # more points (config.ROL_WEIGHTS order), so Asador beats Comensal.
+    # more points, so Asador beats Comensal. "Worth" is the weight FROZEN
+    # on your own participations (participations.rol_weight), not today's
+    # setting: since 3.3.0 the weights live in accounts.db (the
+    # backoffice) and this module never opens that file. The frozen value
+    # is also the honest one - it's what those asados actually scored.
     roles = collections.Counter(p["rol"] for p in mine)
-    star = max(roles, key=lambda r: (roles[r], config.ROL_WEIGHTS.get(r, 0)))
+    rol_weight = {}
+    for p in mine:
+        rol_weight[p["rol"]] = max(rol_weight.get(p["rol"], 0), p.get("rol_weight") or 0)
+    star = max(roles, key=lambda r: (roles[r], rol_weight[r]))
 
     places, place_count = top(_place_counts(period, my_ids))
     cuts, _ = top(_cut_counts(period, my_ids))

@@ -37,8 +37,10 @@ and what was decided along the way. Things to keep straight:
   BRAND.md's contrast table decides which text may sit on which
   background. Burdeo is the brand color and marks what's active; Cuero
   Crudo only ever sits on Burdeo or Nogal.
-- **BRAND.md sets the minimum bar** for contrast, readability and UX on
-  every screen (section 3, "UI patterns"), not only a palette.
+- **BRAND.md sets RULES, not page designs** (Dec 2026, ADR 0002):
+  spirit, colour roles, contrast, type and logo are binding; section 3
+  is examples of how they've been applied, not a layout to copy. Nogal
+  may be an app surface only for something EARNED, one per screen.
 
 ## Commands
 
@@ -77,6 +79,7 @@ python migrate_to_groups.py
 python migrate_locations_unique_name.py [path/to/group.db]   # v2.0.1: schema.sql had lost locations.name UNIQUE
 python migrate_add_asado_status.py [path/to/group.db]        # #17: asados.status, planned asados count only once confirmed
 python migrate_add_fotos.py [path/to/group.db]               # #28: asado_fotos, each asado's photo Galería
+python migrate_add_backoffice.py [path/to/accounts.db]       # backoffice: staff flag + scoring settings, on accounts.db (not the groups)
 # Run every migration on every deploy, oldest first. Each is additive
 # and idempotent, so an already-applied one is a no-op that says so.
 
@@ -195,7 +198,13 @@ Phase 5 – Make it responsive. Improve CSS/layout so it works well on phones, s
 Phase 6 – Deploy. Put it online (e.g. Render, Railway, Fly.io — all have free tiers) so others can actually use it from their phones.
 Phase 7+ – Advanced. Photo uploads, notifications, a proper mobile app wrapper (e.g. Capacitor) or React Native, richer stats/dashboards, etc.
 
-**Currently at v3.1.0: Phases 1-6 are done, and Phase 4 is complete.**
+**Currently at v3.3.0: Phases 1-6 are done, and Phase 4 is complete.**
+3.3.0 added the staff Backoffice, part 1: the scoring weights moved
+from config.py into accounts.db and are edited at /backoffice (ADR
+0004; Cortes and Calculadora settings are parts 2 and 3, not built yet).
+3.2.0 added the Calculadora de Asado (#7) under a new Herramientas
+page, and reshuffled the navbar (see "Calculadora de Asado" and the
+navbar notes below).
 3.1.0 added photos: a Galería per asado, stored on Cloudinary (#28) -
 the first Phase 7+ item (see "Fotos (#28)" below).
 3.0.0 renamed the app Brasa and moved it to the committee's Brasa brand
@@ -291,7 +300,7 @@ is what made the rest of the app responsive almost for free; keep
 using that pattern rather than fixed widths.
 
 **The navbar has two presentations from ONE set of links: a
-horizontal row above 1260px, a "☰" dropdown at/below it.** Previously
+horizontal row above 1202px, a "☰" dropdown at/below it.** Previously
 there was only the row, and below ~1025px it wrapped into a two- and
 three-row clump of pills — measured at **216px tall on a 375px phone
 (≈31% of the visible screen, ≈38% at 320px) before any content
@@ -299,13 +308,18 @@ appeared at all**; it's 57.5px since Brasa (3.0.0's fonts; 67px
 before). The links exist exactly once in
 `base.html` (a phone-only duplicate menu would be a second place to
 forget when adding a section); `.nav-toggle` + the
-`@media (max-width: 1260px)` block in style.css do all the switching,
+`@media (max-width: 1202px)` block in style.css do all the switching,
 and `toggleNav()` in `base.html` only ever toggles a single `.open`
 class.
 
 **On-screen order (both presentations share it): Añadir Asado, Inicio,
-Resumen, Base de Asados, Ubicaciones, Config, Actividad, then the
-ACCOUNT group (username + Salir) behind a thin divider.** (2.1.0 moved
+Resumen, Base (Base de Asados), Herramientas, Config, Actividad, then
+the ACCOUNT group (username + Salir) behind a thin divider.** The
+username is a LINK to your own profile (`/usuario/<g.user_id>`), marked
+current only on your own profile; Herramientas (`/herramientas`) holds
+the tools, today the Calculadora, and stays marked while you're in one.
+Ubicaciones has no navbar link since Dec 2026: it's a card on Config,
+and its routes are in `config_endpoints` so Config stays marked there. (2.1.0 moved
 Actividad in front of the name: it's a section, while the name and
 Salir are about the person, so they're grouped apart. The links are
 quiet text with Lucide line icons since 2.1.0, no filled pills - see
@@ -345,7 +359,14 @@ Three things here are load-bearing and easy to undo by accident:
   reason the username is capped. Measured: one clean row down to
   1240px with the longest display name AND longest group name. An
   18ch/18px name pushed it past 1300px, which would have cost 1280px
-  laptops the one-row navbar - hence the tighter cap. **Watch for a
+  laptops the one-row navbar - hence the tighter cap. **Dec 2026 moved
+  it DOWN to 1202px**: Herramientas was added and the display name
+  became a link to your own profile (alone that measured 1392px, which
+  would have cost 1280/1366px laptops the one-row bar), so to make room
+  the label "Base de Asados" became "Base" (the page keeps its full
+  title) and Ubicaciones left the navbar for a card on Config.
+  Measured: one clean row down to 1182px with the longest names, +20px.
+  Removing a link is the cheapest way to win width back. **Watch for a
   label wrapping INSIDE its link**: at 18ch the navbar still measured
   "one row" (77px, under the old 80px check) while "Añadir Asado" had
   broken onto two lines; the sweep now also requires every link to be
@@ -388,7 +409,7 @@ listener wasn't worth adding for it.
 `request.endpoint` (Flask's name for the view function handling the
 current request — injected into every template automatically, same as
 `g`) against small per-link lists (`home_endpoints`,
-`ubicaciones_endpoints`, `config_endpoints`, `base_asados_endpoints`).
+`config_endpoints` (which also covers Ubicaciones since Dec 2026), `base_asados_endpoints`).
 Several sections needed a LIST rather than one endpoint: Base de
 Asados also covers its own CSV export route, Ubicaciones/Config also
 cover their create/edit/delete POST routes, and "home" covers both the
@@ -713,9 +734,16 @@ yet, just one Flask app with a handful of routes:
   home the rest of the time. See "Brasa Wrapped (#39)" below
 - `/cortes` (`cortes_page`) — "Cortes de Vacuno": a read-only
   reference list of the individual beef cuts, plus the non-beef icon
-  legend. The only route in this app that touches no database at all
-  (everything it shows comes from `config.py`). See "Cortes de vacuno"
-  below
+  legend. Touches no database at all (everything it shows comes from
+  `config.py`). See "Cortes de vacuno" below
+- `/herramientas` (`herramientas_page`) — "Herramientas": a page of
+  cards, one per tool; today only the Calculadora
+- `/calculadora` (`calculadora_page`) — "Calculadora de Asado": how
+  much to buy for a group. Also touches no database. See "Calculadora
+  de Asado" below
+- `/backoffice/...` (the `backoffice` blueprint, backoffice.py) — the
+  STAFF-only backoffice: Puntos (the scoring weights), Registro. 404
+  for everyone who isn't staff. See "The backoffice" below
 
 Data model (`schema.sql`): `users` ← `participations` → `asados` ←
 `asado_tipo_carne`, all classic many-to-many junction tables. `users`
@@ -816,9 +844,11 @@ group and "nico" in another would be indistinguishable to a human.
 from the current group's file, so an admin of one group has no powers
 elsewhere. `create_user_route`/`delete_user_route` work only on the
 current group's file — a member id from another group simply isn't in
-it. There is deliberately no "superadmin" flag yet: creating groups is
-done from the terminal (`manage_groups.py`), and terminal access IS the
-site-owner role. Add a flag only when a web page for it exists.
+it. Creating groups is done from the terminal (`manage_groups.py`), and
+terminal access IS the site-owner role. The one site-wide flag is
+**staff** (`accounts.is_staff`, Dec 2026), which opens the backoffice
+and is itself granted only from the terminal - see "The backoffice"
+below. It is NOT a superadmin: it gives no powers inside any group.
 
 **Writes that span both files.** The app can't share one transaction
 between `g.db` and `g.accounts_db`, so `create_member_account()` /
@@ -868,10 +898,117 @@ and a registered group whose file is missing is an error, not a skip.
 
 **Not built yet, on purpose:** web-based group creation, invitations,
 one login in several groups, per-group scoring weights (every group
-uses the same `config.py` — the user's call for now). If per-group
+uses the same weights, from the backoffice — the user's call for now). If per-group
 weights come, they must stay frozen at save time, and the FORMULA must
 never become editable from the browser: it runs through `eval()`,
 which is only safe because only the developer edits it.
+
+### The backoffice — staff change the scoring weights; the formula stays in code
+A separate, staff-only "site" at `/backoffice` (backoffice.py, a Flask
+blueprint, + `templates/backoffice/`), decided with the user in a design
+session (grilling, Dec 2026). Decision and rejected options:
+`docs/adr/0004-scoring-settings-live-in-the-database.md`; words
+(Backoffice, Staff, Categoría, Retirada) in GLOSSARY.md. Built in three
+PRs: (1) this base + Puntos + Registro, (2) Cortes (cut codes, the
+drawing's regions, apto parrilla, destacado, section), (3) the
+Calculadora's parameters.
+
+- **The weights live in accounts.db's `categorias`**, one row per option
+  of each variable (`carne`/`coccion`/`superficie`/`local`/`rol`), with
+  `peso`, and for Tipo de Carne `icono` and `abre_cortes` (was
+  `CATEGORIAS_CON_DESPIECE`). **config.py no longer has any weight** -
+  a second copy would be a trap; the starting values are recorded once,
+  as history, in `migrate_add_backoffice.py` (also what a fresh install
+  is seeded with, via `manage_groups.py`). The FORMULA stays in
+  config.py (`evaluate_formula()`): eval() is only safe because a
+  developer writes it. Global, not per group.
+- **`ajustes.py` is the one place they're read and changed.**
+  `cargar_puntos(accounts_db)` gives a `Puntos` snapshot (options,
+  weights, `calcular_puntos()` - what config.py's `calculate_points()`
+  was). app.py reads it ONCE per request (`current_puntos()`), and
+  `asado_record.create/update(db, data, actor, puntos)` take it as an
+  argument, so one save freezes weights from one moment. Scripts and
+  the smoke test load it the same way.
+- **Retired, never deleted, never renamed (yet).** An option's name is
+  the exact text stored in every group's asados. A retired one
+  (`activa = 0`) leaves the forms for NEW asados; an asado that already
+  has it keeps showing it, offers it (marked "(retirado)") and saves
+  with it at its last weight. `asado_record._validate()` enforces it:
+  active, or already on this asado (`ya_tenia`). Every variable keeps
+  at least one active option.
+- **Two steps, every change**: Revisar (old -> new, nothing written) ->
+  Confirmar. The confirmation page re-posts the same form; `guardar()`
+  works the changes out AGAIN against the database as it is then, so
+  two staff can't silently undo each other. One `ajustes_registro` row
+  per changed field (who, when, old -> new); no restore button. Weights:
+  0 to 10, max 2 decimals, comma or point (`parse_peso`, Decimal-based).
+- **Staff** (`accounts.is_staff`): site-wide, granted only by
+  `manage_groups.py staff <user> on|off`; `staff-create` makes a
+  groupless backoffice-only login, which logs straight in there.
+  `load_logged_in_user()` sets `g.staff` BEFORE the group steps and
+  apart from `g.username` (which group pages read as "logged in to a
+  group"). The way in: a link on Configuración (not the navbar - that
+  would move its breakpoint) and the URL. **Everyone else gets 404**,
+  anonymous included - not 403, not a login redirect.
+- **Look**: own layout (`backoffice/base.html`, not base.html), Nogal
+  header (`--color-backoffice`) with the Cuero B, Cuero for the current
+  section, 900px column, tables scroll sideways on a phone. Spanish.
+- **Each environment has its own settings** (local vs live accounts.db).
+  Real changes are made on the live site.
+- **Deploy**: `migrate_add_backoffice.py` is the first migration on
+  accounts.db, not the groups (`TARGET = "accounts"`, so the smoke
+  test's real-copy run aims it there). Before Reload, as always.
+- **Gotcha hit building it**: a `.visually-hidden` label (position:
+  absolute) inside a sideways-scrolling table escaped the wrapper and
+  widened the whole page on a phone; `.bo-check` is `position:
+  relative` for that. The browser sweep caught it.
+- Tested in smoke-test section 16 (404s, staff commands, two-step save,
+  every weight rule, retire/reactivate/add, the change reaching the next
+  save but never a stored point, the log, the migration on an old
+  accounts.db); proven to fail when the staff check or the retired rule
+  is removed. The other sections read weights through
+  `settings_as_config()`, never config.py.
+
+### Calculadora de Asado — a planning aid, its numbers in one block
+`/calculadora` answers "how much do we buy?": kilos of meat split by
+type, plus charcoal, bread, drinks, salads and salt, from the guests
+(men / women / children), plated lunch or picoteo, charcoal or gas, and
+the meats ticked. `calculadora.py` + `templates/calculadora.html`.
+
+- **Every number is in the PARÁMETROS block at the top of
+  `calculadora.py`**; the maths below it only reads those names. The
+  user plans to replace version 1's numbers with the group's own, so
+  that edit must stay one block in one file - same idea as config.py's
+  FORMULA. If a new parameter is added, put it in that block and make
+  the page's "Cómo se calcula" line read it too (it's built from the
+  parameters so it can't go stale).
+- **Version 1's numbers are Corrales del Sur's** (a Chilean butcher's
+  public calculator): rules and the places its prose disagrees with
+  its code are in `docs/research/corralesdelsur-calculadora-de-asado.md`.
+  That page has no licence: the rules were re-implemented from scratch,
+  none of its JavaScript or wording was copied, and the page credits it
+  in a note. Its shop layer (products, prices, cart) was left out.
+- **Server-side, a GET form**: the maths runs in Python, never also in
+  JS (same reason as `/api/points`), and a result is a URL you can send
+  to the group. The − / + buttons are the only JavaScript; they change
+  the number box and nothing else, and are hidden until the script
+  runs. A hidden `calcular=1` tells "first visit" (show defaults) from
+  "submitted with every meat unticked" (count as vacuno alone).
+- **`leer_entrada()` never raises and never echoes**: counts are
+  clamped to 0..MAX_PERSONAS, unknown choices fall back to defaults,
+  unknown meats are dropped. Only dictionary keys reach the page.
+- **Nothing is saved and nothing scores.** It doesn't read the group's
+  asados either; using the group's own history as parameters (e.g. its
+  real kg per person) would be a deliberate next step.
+- **Reached from Herramientas** (`/herramientas`, a navbar link since
+  Dec 2026): a page of tool cards, today just this one, so the next
+  tool needs no new navbar link (and no re-measured breakpoint). It
+  used to be a button on the home page; that button was removed. Quantities are Besley in Burdeo; option chips
+  follow BRAND.md's active state (Burdeo border and text on Burdeo
+  claro) plus a check icon; every control is 44px tall at any width.
+- Tested in smoke-test section 15 (worked examples for every rule,
+  malformed URLs, the page), proven to fail when a parameter changes;
+  `/calculadora` is in the `--browser` sweep.
 
 ### Tipo de Carne is multi-select — a junction table, not a CSV string
 An asado can have more than one Tipo de Carne (minimum one) — e.g. both
@@ -2537,8 +2674,9 @@ earlier iterations that each had a "formula lives in two places" bug
 risk (Python for real calculation, hand-written JS for the live
 preview — they drifted out of sync at least once in practice).
 
-**If the points formula/weights ever need to change, `config.py` is
-the ONLY file that should need editing.** The browser's live preview
+**Since Dec 2026 the WEIGHTS are changed in the backoffice, not here
+(see "The backoffice"); if the FORMULA ever needs to change, `config.py`
+is the ONLY file that should need editing.** The browser's live preview
 (in `new_asado.html`) asks the server for real numbers via
 `/api/points`, and builds its on-screen equation text by substituting
 `VARIABLE_LABELS` (also in `config.py`) into the same `FORMULA` string
@@ -2604,7 +2742,7 @@ colours and fonts don't.
   Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
   Plotly gives those buttons one text colour for every state, and Nogal
   on Burdeo is 1.4:1. Its toolbar is transparent with the page's colours.
-- **The navbar breakpoint is 1260px** (re-measured; see the navbar
+- **The navbar breakpoint was 1260px** (re-measured; 1202px since Dec 2026; see the navbar
   notes for the 15ch group-name cap and why).
 - **Out of scope, on purpose, each its own issue**: the bottom menu
   (#24), podium medals/leader section (#25), selectable icon circles on

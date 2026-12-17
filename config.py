@@ -1,8 +1,22 @@
 # =====================================================================
 # config.py
-# This file centralizes all the "tunable" values used to calculate
-# Points, so you can edit them in ONE place instead of hunting through
-# the app's logic. Think of it as a settings panel for the formula.
+# The points FORMULA, and the descriptive cut list.
+#
+# WHAT USED TO BE HERE AND ISN'T ANY MORE (Dec 2026): the WEIGHTS - how
+# much "Gas", "Disco" or "Comensal" is worth (TIPO_CARNE_WEIGHTS,
+# COCCION_WEIGHTS, SUPERFICIE_WEIGHTS, LOCAL_WEIGHTS, ROL_WEIGHTS), plus
+# which Tipo de Carne opens the cut picker and each one's emoji. They
+# moved to the database (accounts.db's `categorias` table), and staff
+# change them from the backoffice at /backoffice. ajustes.py reads them.
+# Editing numbers here would do nothing, which is exactly why they were
+# removed rather than kept as a second copy. The values they had on the
+# day of the move are recorded in migrate_add_backoffice.py.
+#
+# WHY THE FORMULA STAYED: it's evaluated with eval() (see
+# evaluate_formula() below), and that is only safe because a developer
+# writes it here, in code. A formula typed into a web page would be
+# code typed into a web page. See
+# docs/adr/0004-scoring-settings-live-in-the-database.md.
 #
 # THE FORMULA IS WRITTEN BELOW AS ACTUAL TEXT (see FORMULA), using the
 # 5 variable names: carne, coccion, superficie, local, rol. You can
@@ -31,57 +45,13 @@ VARIABLE_LABELS = {
     "rol": "Rol",
 }
 
-# --- Weights for "Tipo de Carne" (type of meat) -----------------------
-TIPO_CARNE_WEIGHTS = {
-    "Corte de Vacuno (Lomo, Tira, Vacío)": 1,
-    "Cordero": 1,
-    "Corte de Cerdo": 0.7,
-    "Bifes Vacuno o similar": 1,
-    "Chuleta de Cerdo o similar": 0.7,
-    "Pollo": 0.3,
-    "Embutidos (Chori, Morcilla)": 0.3,
-    "Hamburguesa casera": 0.3,
-    "Pescados": 0.2
-}
-
-# --- Weights for "Cocción" (cooking method) ---------------------------
-COCCION_WEIGHTS = {
-    "Leña y/o Carbón": 1,
-    "Ahumado": 0.8,
-    "Gas": 0.7
-}
-
-# --- Multipliers for "Superficie" (cooking surface) --------------------
-SUPERFICIE_WEIGHTS = {
-    "Parrilla": 1,
-    "Espada estática": 1,
-    "Kanka": 1,
-    "Plancha o Sartén": 0.7,
-    "Disco": 0.5,
-    "Horno de barro": 0,
-}
-
-# --- Multipliers for "Local" (where it happened) -----------------------
-LOCAL_WEIGHTS = {
-    "Casa o Particular": 1,
-    "Restaurante o Parrilla comercial": 0.5,
-}
-
-# --- Multipliers for "Rol" (the participant's role) ---------------------
-ROL_WEIGHTS = {
-    "Asador": 1,          # the person who actually grills gets the most points
-    "Co-parrillero": 0.8,   # the host
-    "Comensal": 0.7         # helper
-}
-
-
 # =====================================================================
 # NON-SCORING DATA BELOW THIS LINE
 # =====================================================================
-# Everything from here down is DESCRIPTIVE ONLY. Unlike the *_WEIGHTS
-# dicts above, none of it has a number, none of it is read by FORMULA,
-# calculate_points(), get_shared_weights() or get_rol_weight(), and
-# none of it can change anyone's points — not now, and not by accident
+# Everything from here down is DESCRIPTIVE ONLY. Unlike the weights
+# (now in the database, see the header), none of it has a number, none
+# of it is read by FORMULA or evaluate_formula(), and none of it can
+# change anyone's points — not now, and not by accident
 # later. Adding fifty cuts to CORTES_VACUNO below leaves every stored
 # `points` value in the database byte-identical.
 #
@@ -91,19 +61,6 @@ ROL_WEIGHTS = {
 # yourself wanting to give a corte a number, that's a deliberate new
 # decision with its own migration, not something to slip in here.
 # =====================================================================
-
-# Which Tipo de Carne category opens the cow diagram / cut picker.
-#
-# A LIST, not a single string, deliberately: adding a second beef
-# category is then a one-line edit with zero code or schema impact.
-# That matters here specifically — "Bifes Vacuno o similar" is actually
-# this group's MOST-used category (117 of 247 recorded types, 47%, vs.
-# 86 for the one below), and it's beef from the same animal, so it's
-# the obvious candidate if the cow ever feels like it shows up too
-# rarely. Scoped to just the one for now, at the user's explicit call.
-CATEGORIAS_CON_DESPIECE = [
-    "Corte de Vacuno (Lomo, Tira, Vacío)",
-]
 
 # Every individual beef cut.
 #   key   = the cut's display name, exactly as it is STORED in
@@ -198,120 +155,27 @@ CORTES_VACUNO = {
     "Coludas":            None,
 }
 
-# A small icon for each NON-beef Tipo de Carne, shown beside (or
-# instead of) the cow. Emoji rather than eight sourced image files:
-# zero new assets, zero licences to check, nothing to cache-bust, and
-# it matches the UI language this app already speaks (the navbar runs
-# on 🔥📋📍⚙️🕓🏆).
-#
-# Emoji render differently across Android/iOS/Windows, and a few of
-# these are genuinely ambiguous on their own (🍖 vs 🥩 vs 🐖). So the
-# icon NEVER carries the meaning alone — every one is rendered with a
-# visible caption and a title tooltip. Same rule CLAUDE.md already
-# states for the per-user colour dots: the dot supplements the name,
-# it never replaces it.
-#
-# Every key here must exist in TIPO_CARNE_WEIGHTS above. The beef
-# categories in CATEGORIAS_CON_DESPIECE deliberately have no entry —
-# they get the full diagram instead.
-ICONOS_TIPO_CARNE = {
-    "Cordero": "🐑",
-    "Corte de Cerdo": "🐖",
-    "Bifes Vacuno o similar": "🥩",
-    "Chuleta de Cerdo o similar": "🍖",
-    "Pollo": "🍗",
-    "Embutidos (Chori, Morcilla)": "🌭",
-    "Hamburguesa casera": "🍔",
-    "Pescados": "🐟",
-}
-
-
-def get_tipo_carne_weights(tipo_carne_list):
+def evaluate_formula(variables):
     """
-    Looks up the weight for EVERY selected "Tipo de Carne" (an asado can
-    have more than one, minimum one — e.g. both "Cordero" and "Pollo" at
-    the same event), returned as a {category_name: weight} dict so the
-    caller can freeze each one individually (see schema.sql's
-    asado_tipo_carne table) while ALSO knowing which one is the max.
+    Puts five WEIGHTS through FORMULA and returns the points, rounded to
+    2 decimals. `variables` is {"carne": ..., "coccion": ..., "superficie":
+    ..., "local": ..., "rol": ...} - numbers, already looked up by
+    ajustes.Puntos.calcular_puntos(), which is what the rest of the app
+    calls (saving an asado and the live preview alike). THIS IS THE ONLY
+    PLACE THE FORMULA IS CALCULATED.
 
-    .get(key, default) looks up the weight; if a category isn't found in
-    our dictionary (e.g. a typo), it falls back to 1 instead of crashing
-    the whole app. This is a safety net for Phase 1.
+    eval() runs a STRING as if it were real Python code. We give it a
+    small "variables" dictionary as its only vocabulary — it can ONLY
+    see carne/coccion/superficie/local/rol and basic math operators
+    (+, -, *, /, parentheses), nothing else. The empty "__builtins__"
+    blocks access to anything dangerous (like file access) as an
+    extra safety habit — though note this is safe here specifically
+    because FORMULA is a line YOU write in your own source code, never
+    something typed by a website visitor. eval() would be dangerous
+    if it ran text submitted through a web form; it's not dangerous
+    here because the text only ever comes from this file. That is the
+    reason the backoffice can change the weights but not the formula.
     """
-    return {tc: TIPO_CARNE_WEIGHTS.get(tc, 1) for tc in tipo_carne_list}
-
-
-def get_shared_weights(tipo_carne_list, coccion, superficie, local):
-    """
-    Looks up the 4 weights that are shared by every participant of the
-    SAME asado (everything except Rol, which is per-participant — see
-    get_rol_weight() below). Split out from calculate_points() so both
-    it AND app.py can use the exact same lookups: app.py needs these
-    numbers on their own to FREEZE them onto the asados row at creation
-    time (see schema.sql's tipo_carne_weight/coccion_weight/etc.
-    columns) — otherwise, if a weight in this file changes later,
-    there'd be no record of what weight actually produced an old
-    entry's stored points, even though the points themselves stay
-    frozen.
-
-    "carne" specifically is the MAX weight across every selected Tipo de
-    Carne in tipo_carne_list (a deliberate rule: multiple meat types
-    don't stack or average, only the single biggest one counts toward
-    points) — max(..., default=1) falls back the same safe way as the
-    .get(key, default) lookups below if tipo_carne_list somehow ends up
-    empty (shouldn't happen — the form requires at least one — but this
-    avoids a crash rather than assuming it can't).
-    """
-    tipo_carne_weights = get_tipo_carne_weights(tipo_carne_list)
-    return {
-        "carne": max(tipo_carne_weights.values(), default=1),
-        "coccion": COCCION_WEIGHTS.get(coccion, 1),
-        "superficie": SUPERFICIE_WEIGHTS.get(superficie, 1),
-        "local": LOCAL_WEIGHTS.get(local, 1),
-    }
-
-
-def get_rol_weight(rol):
-    """The one weight that's per-participant rather than per-asado (see
-    get_shared_weights() above) — frozen onto participations.rol_weight
-    at creation time for the same reason."""
-    return ROL_WEIGHTS.get(rol, 1)
-
-
-def calculate_points(tipo_carne_list, coccion, superficie, local, rol):
-    """
-    Calculates the Points for ONE participant of ONE asado, by
-    EVALUATING the FORMULA string above as real math.
-
-    THIS IS THE ONLY PLACE THE FORMULA IS CALCULATED. The browser asks
-    this function for the answer (via the /api/points route in app.py),
-    and it ALSO reads the same FORMULA string for the on-screen preview
-    text — so editing FORMULA above is the ONLY change ever needed,
-    anywhere in the project, no matter how you restructure the algebra.
-
-    tipo_carne_list is a LIST of category names (an asado can have more
-    than one meat type — only the highest-weight one counts, see
-    get_shared_weights() above); coccion/superficie/local/rol are each a
-    single CATEGORY NAME (string, e.g. "Disco"). This function looks up
-    their numeric weight from the dictionaries above before evaluating
-    the formula.
-
-    Returns a float (the calculated points).
-    """
-    variables = get_shared_weights(tipo_carne_list, coccion, superficie, local)
-    variables["rol"] = get_rol_weight(rol)
-
-    # eval() runs a STRING as if it were real Python code. We give it a
-    # small "variables" dictionary as its only vocabulary — it can ONLY
-    # see carne/coccion/superficie/local/rol and basic math operators
-    # (+, -, *, /, parentheses), nothing else. The empty "__builtins__"
-    # blocks access to anything dangerous (like file access) as an
-    # extra safety habit — though note this is safe here specifically
-    # because FORMULA is a line YOU write in your own source code, never
-    # something typed by a website visitor. eval() would be dangerous
-    # if it ran text submitted through a web form; it's not dangerous
-    # here because the text only ever comes from this file.
-    points = eval(FORMULA, {"__builtins__": {}}, variables)
-
+    points = eval(FORMULA, {"__builtins__": {}}, dict(variables))
     # round() to 2 decimals just for a cleaner number to display/store.
     return round(points, 2)

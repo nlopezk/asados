@@ -112,6 +112,12 @@
        by the cream page. Nogal is the brand's dark; its text is
        Pergamino (--color-on-accent), 13.4:1. */
     --color-photo-backdrop: var(--brasa-nogal);
+    /* The BACKOFFICE's header (staff only, /backoffice): Nogal instead
+       of the group site's Burdeo, so you can always tell at a glance
+       you're in the place where a change reaches EVERY group. Its text
+       is Pergamino (13.4:1) and its current-page mark Cuero (Cuero on
+       Nogal is one of BRAND.md's approved pairs). */
+    --color-backoffice: var(--brasa-nogal);
 
     /* ---- FONTS (BRAND.md section 4) ---- */
     --font-title: 'Besley', Georgia, Rockwell, serif;                          /* titles, numbers, rankings */
@@ -462,6 +468,22 @@ hr {
     background-color: rgba(255, 255, 255, 0.1);
 }
 
+/* Your name in the account group is a link to your profile: same hover
+   and same Cuero "you are here" mark as the section links. */
+.nav-username:hover {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--color-on-accent);
+    opacity: 1;
+}
+
+.nav-username.nav-current,
+.nav-username.nav-current:visited {
+    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
+    color: var(--color-highlight-on-accent);
+    border-radius: 0;
+    opacity: 1;
+}
+
 .nav-link-add.nav-current,
 .nav-link-add.nav-current:visited {
     box-shadow: inset 0 -3px 0 0 var(--color-highlight-on-accent);
@@ -541,8 +563,15 @@ hr {
     opacity: 0.75;
 }
 
-.nav-username {
+/* The name is a LINK to your own profile, so it repeats :visited (see
+   CLAUDE.md: a plain class loses to the global a:visited rule) and gets
+   the same hover and "current" marks as the other navbar links. */
+.nav-username,
+.nav-username:visited {
     color: var(--color-on-accent);
+    text-decoration: none;
+    border-radius: var(--radius-s);
+    padding: 7px 6px;
     font-size: var(--text-s);
     opacity: 0.9;
     /* CAPPED, so the navbar's width can't depend on who's logged in.
@@ -564,14 +593,14 @@ hr {
 }
 
 /* --- Navbar: collapsed "☰" presentation on narrow screens ---
-   Note the breakpoint: 1260px, NOT the 480px used by the app's other
+   Note the breakpoint: 1202px, NOT the 480px used by the app's other
    mobile rules at the bottom of this file. Those two numbers answer
    different questions on purpose. 480px is roughly "is this a
    phone?" — the right question for stacking form rows. This one is
    "do the nav links still FIT on one line?", and that has nothing to
    do with what device you're on.
 
-   1260 isn't a guess or a convention — it's measured, and it MOVES
+   1202 isn't a guess or a convention — it's measured, and it MOVES
    WHEN THE LINKS DO. In v2.0.1 the navbar was walked down width by
    width in a real browser with the media query switched off and the
    LONGEST possible display name (which .nav-username's 14ch cap now
@@ -579,7 +608,7 @@ hr {
    wrap their own text and it jumps to 104px. 1250 was that worst case
    plus ~20px of margin (2.1.0's quiet navbar re-measured to 1218px,
    then 1240; Brasa's fonts and header re-measured to 1240px, hence
-   1260 now), because the exact pixel differs a little
+   1260; Dec 2026: 1202 now, see below), because the exact pixel differs a little
    between browsers and operating systems (font rendering), and an
    exact-to-the-pixel number already failed once — see below.
 
@@ -603,7 +632,11 @@ hr {
    down to 1240px with the longest display name AND the longest group
    name, +20px margin. Measure for a row where no label wraps INSIDE its
    own link - at 18ch the row still measured "one row" at 77px while
-   "Añadir Asado" had quietly broken onto two lines) — each time
+   "Añadir Asado" had quietly broken onto two lines), and in Dec 2026
+   "Herramientas" was added, the username became a link to the
+   profile, "Base de Asados" became "Base" and Ubicaciones moved into
+   Config: one clean 57.5px row down to 1182px with the longest names,
+   +20px = 1202px — each time
    walking a real browser width by width to find the new exact
    boundary, never assumed by extrapolation. Left at any of the older
    numbers, every width between the new and old breakpoints would have
@@ -617,7 +650,7 @@ hr {
    Everything here is a narrow-screen OVERRIDE — the desktop navbar
    above is untouched and stays a plain horizontal row, which is why
    this costs nothing on a PC. */
-@media (max-width: 1260px) {
+@media (max-width: 1202px) {
     /* Lets .navbar-right drop onto its own line below the title and
        the ☰ button, instead of trying to share their row. */
     .navbar {
@@ -662,13 +695,19 @@ hr {
         font-size: var(--text-m);
     }
 
-    /* The username isn't a link, so it gets a quiet divider above it
-       instead of a button background — it labels who's logged in,
-       and shouldn't look tappable. */
+    /* The username is a link (to your profile): in the dropdown it's a
+       full-width, 44px-tall row like the others, with a quiet divider
+       above it to start the account group. */
     .navbar-right.open .nav-username {
-        padding: 8px 14px 2px;
+        display: block;
+        min-height: 44px;
+        box-sizing: border-box;
+        padding: 12px 14px;
         border-top: 1px solid rgba(255, 255, 255, 0.25);
         margin-top: 4px;
+        /* Same size as the menu's other links: since it became a link
+           to your profile it's a tap target like them, not a caption. */
+        font-size: var(--text-m);
         /* The dropdown has a full row for the name, so show all of it
            (the 14ch cap above exists only for the one-row desktop bar). */
         max-width: none;
@@ -2609,8 +2648,18 @@ form + .section-title {
     margin: 0;
 }
 
-.section-header .primary-button {
+.section-header .primary-button,
+.section-header .secondary-button {
     margin-top: 0;
+}
+
+/* More than one button on the heading's row (home: Calculadora +
+   Añadir Asado): kept together on the right, wrapping as a pair. */
+.section-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 
 /* --- Home cards (#19) --- */
@@ -3549,6 +3598,633 @@ body > main {
 }
 
 /* =====================================================================
+   CALCULADORA DE ASADO - templates/calculadora.html, calculadora.py
+   Form and result side by side on a computer, stacked on a phone, with
+   flex + flex-wrap and no media query (the app's usual pattern). Every
+   control here is at least 44px tall on ANY screen, and the number
+   boxes use 16px text, so this page needs nothing from the touch/phone
+   section below.
+   ===================================================================== */
+
+.calc-intro {
+    color: var(--color-text-muted);
+    margin-bottom: 18px;
+}
+
+.calc-layout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 20px;
+}
+
+/* The form: a Papel panel, like the asado form. 320px basis so form
+   and result share a 900px page; below ~680px the result wraps under. */
+.calc-form {
+    flex: 1 1 320px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    padding: 16px 18px;
+}
+
+.calc-result {
+    flex: 1 1 320px;
+    min-width: 0;   /* lets long text wrap instead of widening the column */
+}
+
+/* Each question is a <fieldset> (so a screen reader announces "Tipo de
+   asado" before its options); the browser's default groove border and
+   padding are removed and the gaps between questions are dividers. */
+.calc-group {
+    border: none;
+    margin: 0;
+    padding: 0 0 14px 0;
+    min-width: 0;
+}
+
+.calc-group + .calc-group {
+    border-top: 1px solid var(--color-border);
+    padding-top: 12px;
+}
+
+/* BRAND.md "Label": 12px bold uppercase, Ceniza oscura.
+   float + full width takes the legend OUT of the fieldset's border: a
+   legend normally sits inside the top border line, which drew the
+   divider as a stray line running on after "TIPO DE ASADO". */
+.calc-group legend {
+    float: left;
+    width: 100%;
+    padding: 0;
+    margin-bottom: 8px;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--color-text-muted);
+}
+
+.calc-hint {
+    font-size: var(--text-s);
+    font-weight: 400;
+    color: var(--color-text-muted);
+}
+
+.calc-group legend + * {
+    clear: both;   /* start below the floated legend */
+}
+
+.calc-legend-hint {
+    margin: -4px 0 8px 0;
+}
+
+/* --- Guest counters: name on the left, − [n] + on the right ---
+   Never wraps, so all three rows look the same on every screen: the
+   stepper keeps its size and the label column takes what's left, with
+   the hint ("Hasta ~12 años") on its own line under the name. Measured
+   to fit at 320px. */
+.calc-counter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.calc-counter label {
+    min-width: 0;
+    font-weight: 600;
+}
+
+.calc-counter .calc-hint {
+    display: block;
+}
+
+.calc-stepper {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.calc-step {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: var(--text-l);
+    font-weight: 700;
+    line-height: 1;
+}
+
+.calc-stepper input {
+    width: 3.5em;
+    height: 44px;
+    text-align: center;
+    font-family: var(--font-ui);
+    font-size: var(--text-m);   /* 16px: also what stops iPhones zooming in on tap */
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-s);
+}
+
+/* --- Option chips (radios and checkboxes) ---
+   The real input is visually hidden but stays focusable and announced;
+   the <span> after it is what you see. BRAND.md "Active state": a
+   chosen chip is a Burdeo border and text on Burdeo claro, and it also
+   shows a check icon, so the choice never rests on colour alone. */
+.calc-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.calc-choice {
+    position: relative;
+    cursor: pointer;
+}
+
+.calc-choice input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+}
+
+.calc-choice > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 14px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: var(--text-m);
+}
+
+.calc-choice:hover > span {
+    background: var(--color-surface-alt);
+}
+
+/* The check icon only appears on the chosen chip. */
+.calc-choice > span .icon {
+    display: none;
+}
+
+.calc-choice input:checked + span {
+    border: 2px solid var(--color-accent-text);
+    padding: 7px 13px;   /* 1px less, so the thicker border doesn't make the chip jump */
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+    font-weight: 600;
+}
+
+.calc-choice input:checked + span .icon {
+    display: inline-block;
+}
+
+/* The hidden input still takes keyboard focus; draw the ring on the chip. */
+.calc-choice input:focus-visible + span {
+    outline: 2px solid var(--color-text);
+    outline-offset: 2px;
+}
+
+.calc-emoji {
+    font-size: var(--text-l);
+    line-height: 1;
+}
+
+.calc-submit {
+    min-height: 44px;   /* (icon + text alignment comes from the shared .primary-button rule) */
+    padding: 10px 22px;
+    margin-top: 4px;
+}
+
+/* --- The result --- */
+.calc-total {
+    margin-bottom: 18px;
+}
+
+.calc-section-title {
+    font-size: var(--text-l);   /* BRAND.md "Title 2" */
+    margin: 18px 0 6px 0;
+}
+
+/* A two-column list: what on the left, how much on the right. */
+.calc-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+}
+
+.calc-list li {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+}
+
+.calc-list li + li {
+    border-top: 1px solid var(--color-border);
+}
+
+.calc-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.calc-item-name {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-weight: 600;
+}
+
+.calc-item-detail {
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+/* Quantities are numbers, so Besley in Burdeo (BRAND.md: "titles and
+   numbers are Burdeo"). Proportional digits, not tabular: each is a
+   standalone figure, and Besley's equal-width digits made "760 g" read
+   as "76 0 g". */
+.calc-qty {
+    flex: none;
+    font-family: var(--font-title);
+    font-variant-numeric: lining-nums;
+    font-size: var(--text-l);
+    font-weight: 800;
+    color: var(--color-accent-text);
+    white-space: nowrap;
+}
+
+/* BRAND.md "Note": 13px, Ceniza oscura. */
+.calc-note {
+    margin-top: 12px;
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.calc-source {
+    margin-top: 24px;
+}
+
+.calc-empty {
+    padding: 16px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+}
+
+/* =====================================================================
+   BACKOFFICE - templates/backoffice/*.html, backoffice.py (staff only)
+   ---------------------------------------------------------------------
+   Its own header and menu (not the group navbar), on the same fonts,
+   tokens and components as the rest of the app. Built for a computer
+   first; on a phone the header wraps and the tables scroll sideways
+   inside .spreadsheet-wrapper, like Base de Asados.
+   ===================================================================== */
+.bo-header {
+    background-color: var(--color-backoffice);
+    color: var(--color-on-accent);
+    padding: 10px 20px;
+    display: flex;
+    flex-wrap: wrap;          /* wraps on a phone - no breakpoint to measure */
+    align-items: center;
+    gap: 8px 20px;
+}
+
+.bo-brand,
+.bo-brand:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--color-on-accent);
+    text-decoration: none;
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+}
+
+.bo-nav,
+.bo-account {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.bo-account {
+    margin-left: auto;        /* the account group sits at the far end */
+}
+
+/* Same shape as .nav-link (quiet text + icon), and the same :visited
+   repeat every link-styled component needs - see CLAUDE.md, ":visited". */
+.bo-link,
+.bo-link:visited {
+    color: var(--color-on-accent);
+    padding: 7px 9px;
+    min-height: 44px;         /* BRAND.md: 44px tap targets */
+    box-sizing: border-box;
+    border-radius: var(--radius-s);
+    text-decoration: none;
+    font-size: var(--text-s);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+}
+
+.bo-link:hover {
+    background-color: color-mix(in srgb, var(--color-on-accent) 12%, transparent);
+}
+
+/* The section you're in: Cuero text + underline, like the group navbar. */
+.bo-link.bo-current,
+.bo-link.bo-current:visited {
+    color: var(--color-highlight-on-accent);
+    box-shadow: inset 0 -2px 0 0 var(--color-highlight-on-accent);
+}
+
+.bo-username {
+    font-size: var(--text-s);
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 6px;
+}
+
+.bo-main h1 {
+    margin-top: 8px;
+}
+
+.bo-intro,
+.bo-note {
+    color: var(--color-text-muted);
+    font-size: var(--text-s);
+    max-width: 70ch;
+}
+
+.bo-formula {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    padding: 10px 14px;
+}
+
+.bo-formula-label {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    font-size: var(--text-xs);
+    color: var(--color-text-muted);
+}
+
+.bo-formula code {
+    font-size: var(--text-s);
+}
+
+.bo-hint {
+    color: var(--color-text-muted);
+    font-size: var(--text-xs);
+    font-weight: normal;
+}
+
+.bo-section {
+    margin-top: 28px;
+}
+
+.bo-section .spreadsheet-wrapper {
+    margin-bottom: 12px;
+}
+
+/* Short-value tables: no need to stretch across the wide container. */
+.bo-table {
+    width: auto;
+    min-width: 100%;
+}
+
+.bo-table th[scope="row"] {
+    font-weight: 600;
+}
+
+.bo-table td {
+    vertical-align: middle;
+}
+
+.spreadsheet-table input.bo-peso {
+    width: 5.5em;
+    text-align: right;
+}
+
+.spreadsheet-table input.bo-icono,
+.bo-nueva-form input.bo-icono {
+    width: 3.2em;
+    text-align: center;
+    font-size: var(--text-m);   /* an emoji at table size is too small to recognise */
+}
+
+/* Checkboxes: a 44px square to tap, centred in their cell. */
+.bo-check {
+    /* position: relative so the .visually-hidden label inside (which is
+       position: absolute) is placed against THIS box. Without it, the
+       label of a checkbox scrolled out of view inside the table's
+       sideways-scrolling wrapper escaped that wrapper and widened the
+       whole page on a phone - caught by the smoke test's width sweep. */
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    cursor: pointer;
+}
+
+.bo-check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--color-accent);
+}
+
+.bo-check-labelled {
+    justify-content: flex-start;
+    gap: 8px;
+}
+
+/* A retired option: muted, and SAYS so with a tag (never colour alone). */
+.bo-retirada th,
+.bo-retirada td {
+    color: var(--color-text-muted);
+}
+
+.bo-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 8px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--color-border-strong);
+    font-size: var(--text-xs);
+    font-weight: normal;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.bo-antes {
+    color: var(--color-text-muted);
+    text-decoration: line-through;
+}
+
+.bo-despues {
+    font-weight: 600;
+}
+
+.bo-nueva {
+    margin-top: 14px;
+}
+
+.bo-nueva summary {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+    min-height: 44px;
+    color: var(--color-accent-text);
+    font-weight: 600;
+}
+
+.bo-nueva-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 16px;
+    margin-top: 8px;
+    padding: 12px 14px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+}
+
+.bo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.bo-field input {
+    width: auto;
+}
+
+.bo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+/* The staff-only link on the group site's Configuración page. */
+.config-backoffice {
+    margin-top: 28px;
+}
+
+/* =====================================================================
+   HERRAMIENTAS - templates/herramientas.html (the navbar's tools page)
+   One card per tool; the whole card is the link. flex + flex-wrap:
+   side by side on a computer, stacked on a phone, no media query.
+   ===================================================================== */
+.tools-intro {
+    color: var(--color-text-muted);
+    max-width: 60ch;
+}
+
+.tools-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.tool-card,
+.tool-card:visited {
+    flex: 1 1 320px;
+    max-width: 440px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 18px;
+    min-height: 44px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-m);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.tool-card:hover {
+    background: var(--color-surface-alt);
+    border-color: var(--color-border-strong);
+}
+
+.tool-card:hover .tool-card-title {
+    text-decoration: underline;   /* standalone links underline on hover (UI refresh rule) */
+}
+
+.tool-card-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: var(--radius-pill);
+    background: var(--color-accent-soft);
+    color: var(--color-accent-text);
+}
+
+.tool-card-icon .icon {
+    width: 22px;
+    height: 22px;
+}
+
+.tool-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.tool-card-title {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    color: var(--color-accent-text);
+}
+
+.tool-card-desc {
+    font-size: var(--text-s);
+    color: var(--color-text-muted);
+}
+
+.tool-card-go {
+    color: var(--color-accent-text);
+}
+
+
+/* =====================================================================
    TOUCH SCREENS AND PHONES (UI review, 2.1.0)
    Kept together at the END of this file on purpose: these override
    rules defined earlier, and when two rules have the same specificity
@@ -3596,7 +4272,7 @@ body > main {
 
     /* The ☰ button: the most-used control on a phone, was 37px tall.
        Only shown in the collapsed-menu presentation, so this can't
-       move the desktop navbar's measured breakpoint (1260px). */
+       move the desktop navbar's measured breakpoint (1202px). */
     .nav-toggle {
         min-width: 44px;
         min-height: 44px;
