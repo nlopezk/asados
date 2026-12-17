@@ -499,7 +499,7 @@ filling in a form right now).
 
 ### 8.7 The Calculadora de Asado's numbers
 
-The calculator (the **Calculadora** button on the home page) takes all
+The calculator (**Herramientas** in the menu, then **Calculadora de Asado**) takes all
 its numbers from **one block at the top of `calculadora.py`**, called
 PARÁMETROS: grams per person, how much women and children count, the
 split between meats, charcoal, bread, drinks, salad and salt. The

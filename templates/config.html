@@ -40,6 +40,23 @@
     <button type="submit" class="primary-button">Guardar Cambios</button>
 </form>
 
+{# Ubicaciones lives here since Dec 2026 instead of in the navbar
+   (fewer navbar links = the one-row menu fits narrower screens). Same
+   card as the Herramientas page (.tool-card in style.css). Open to
+   every member, like the page itself. #}
+<hr>
+<h2 class="section-title">Ubicaciones</h2>
+<div class="tools-grid">
+    <a class="tool-card" href="{{ url_for('locations_page') }}">
+        <span class="tool-card-icon">{{ icon("map-pin") }}</span>
+        <span class="tool-card-text">
+            <span class="tool-card-title">Ubicaciones guardadas</span>
+            <span class="tool-card-desc">Los lugares que se repiten, para elegirlos rápido al añadir un asado.</span>
+        </span>
+        <span class="tool-card-go">{{ icon("chevron-right") }}</span>
+    </a>
+</div>
+
 {% if users is not none %}
     <hr>
     <h2 class="section-title">Administración de Usuarios</h2>

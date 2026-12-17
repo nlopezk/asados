@@ -77,7 +77,7 @@ BACKUP_ROOT = "backups"
 # version is cut (see CLAUDE.md). Nothing ties these three together
 # automatically; forgetting to bump this is a real, easy-to-repeat
 # mistake, so check it specifically before tagging a new release.
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 
 # How many rows to show per page before showing a "next" arrow, on the
 # home page and on Base de Asados respectively. Base de Asados can show
@@ -2181,6 +2181,18 @@ def cortes_page():
         cortes_nombres={slug: nombre for nombre, slug in CORTES_VACUNO.items() if slug},
         iconos_tipo_carne=current_puntos().iconos_tipo_carne,
     )
+
+
+@app.route("/herramientas")
+@login_required
+def herramientas_page():
+    """
+    "Herramientas": the navbar's entry point to the group's TOOLS -
+    pages that help plan or look something up, but record nothing.
+    Today that's the Calculadora de Asado. Touches no database: it's a
+    list of links, so a new tool is one more card in herramientas.html.
+    """
+    return render_template("herramientas.html")
 
 
 @app.route("/calculadora")
