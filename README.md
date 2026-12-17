@@ -235,7 +235,8 @@ As_app/
 - **Backoffice** (`/backoffice`, staff only) — where the points weights
   are changed: every option of every scored variable, its weight, added
   or retired, each change reviewed (old → new) before it applies and
-  kept in a change log. Everyone who isn't staff gets "not found".
+  kept in a change log. Its **Perfil** section does the same for the
+  profile's levels and badges. Everyone who isn't staff gets "not found".
 - **Calendar** — on the home page, between the group summary and the
   list: a month grid (Monday first) with each asado's name on its day,
   arrows to change month, and a "+" on every day to add an asado on that
@@ -266,6 +267,10 @@ As_app/
   streak of consecutive days) for the whole group or one person (their
   own "Persona" filter), and the full standings table, one row per
   member with sortable columns, folded under "Tabla completa".
+- **Perfil** (`/perfil`, your name in the menu) — a member's own page:
+  points, level, position (ties shared), badges with their story, a
+  timeline, and who they share the grill with most. "?" buttons explain
+  how levels and badges work; "Perfil público" shows it as others see it.
 - **Base de Asados** (`/base-asados`) — flat spreadsheet view (one row per
   participation) with a full CSV export, plus a token-gated version of
   that same export (`/export/base-asados.csv?token=...`) meant for

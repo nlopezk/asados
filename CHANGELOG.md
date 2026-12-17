@@ -17,6 +17,45 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.4.0] - 2026-12-17
+> **Includes a migration: `migrate_add_perfil_ajustes.py`.** On the
+> server, run it with the others, right after `migrate_add_backoffice.py`,
+> **before** clicking Reload: the new profile page reads its levels and
+> badges from the tables it adds, so without it every profile fails. It
+> runs on `accounts.db`, backs it up first, and adds two tables filled
+> with today's levels and badges. If 3.3.0 was never deployed, this
+> deploy covers both: run every migration in the list.
+
+### Added
+- **Brasa Wrapped** (#39): the June and December summary of the group's
+  asados, as full-screen cards, with a shareable "Boleta" image. Open for
+  30 days around the end of each semester (the December one from 24 Dec);
+  a banner on the home page announces it.
+- **Resumen's ranking** (#25): the leader in a card of their own, the
+  positions with medals and how far each person is from the next, who
+  went up or down since the last asado, and "Ver la temporada", a replay
+  of the season month by month. The full table is still there, folded.
+- **Resumen's headline tiles** (#1): asados, total and average points,
+  favourite cocción and day, days since the last asado, and the longest
+  streak, for the whole group or one person.
+- **Perfil** (#34): each person's own page, from their name in the menu.
+  Points, level on "El camino del fuego", position, 12 badges with their
+  story, a timeline, and who they share the grill with most. "Perfil
+  público" shows it as the group sees it.
+- **"?" on the profile**: one beside the level explains how you go up
+  (and roughly how many asados each level takes), one beside "Insignias"
+  explains how every badge is earned.
+- **Backoffice → Perfil**: staff can rename levels and change where they
+  start, and change each badge's name, goal, medal and icon, retire one
+  or add a new one. Levels and badges are worked out on every visit, so
+  a change applies to everyone at once; nobody's points change.
+
+### Changed
+- **Ties share a place everywhere** (1, 2, 2, 4): Resumen, the Wrapped
+  and the profile all agree on who's where.
+- **The brand guide** now separates rules from examples (committee's OK).
+- Old profile links (`/usuario/...`) open the new profile.
+
 ## [3.3.0] - 2026-12-17
 > **Includes a migration: `migrate_add_backoffice.py`.** On the server,
 > run it with the others **before** clicking Reload: the new code reads

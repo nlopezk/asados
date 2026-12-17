@@ -222,7 +222,11 @@ Phase 5 – Make it responsive. Improve CSS/layout so it works well on phones, s
 Phase 6 – Deploy. Put it online (e.g. Render, Railway, Fly.io — all have free tiers) so others can actually use it from their phones.
 Phase 7+ – Advanced. Photo uploads, notifications, a proper mobile app wrapper (e.g. Capacitor) or React Native, richer stats/dashboards, etc.
 
-**Currently at v3.3.0: Phases 1-6 are done, and Phase 4 is complete.**
+**Currently at v3.4.0: Phases 1-6 are done, and Phase 4 is complete.**
+3.4.0 added Augusto's Brasa Wrapped (#39), the Resumen ranking with
+leader, medals and season replay plus headline tiles (#25, #1), and the
+Perfil page (#34), whose levels and badges are edited in the backoffice
+(new Perfil section) and explained by "?" sheets on the profile.
 3.3.0 added the staff Backoffice, part 1: the scoring weights moved
 from config.py into accounts.db and are edited at /backoffice (ADR
 0004; Cortes and Calculadora settings are parts 2 and 3, not built yet).
