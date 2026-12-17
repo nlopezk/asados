@@ -11,8 +11,8 @@
 #    a profile, from data that already exists. No new table, no
 #    migration. They can't drift out of sync with the asados (if
 #    someone deletes or fixes an asado, the badge follows by itself),
-#    and adding a badge is one more line in BADGES below, with no
-#    database change. The cost is a few queries per group member on
+#    and adding a badge (of a kind that exists) is a row added from the
+#    backoffice, with no code or schema change. The cost is a few queries per group member on
 #    every visit, which for friend groups (tens of people, hundreds of
 #    asados) is nothing.
 #
@@ -34,6 +34,7 @@
 from collections import namedtuple
 from datetime import date, datetime
 
+from ajustes_perfil import TIPOS, historia, hito, regla
 from asado_record import GROUP_TIMEZONE
 from config import FIRE_ROLE
 
@@ -43,15 +44,20 @@ from config import FIRE_ROLE
 ONLY_CONFIRMED = "asados.status = 'confirmado'"
 
 # ---------------------------------------------------------------------
-# THE BADGE LIST — the ONLY place badges are defined
+# THE BADGES — read from the backoffice's `insignias` table
 # ---------------------------------------------------------------------
+# Until Dec 2026 the badges were a list written here (BADGES). They now
+# live in accounts.db and staff edit them at /backoffice/perfil
+# (ajustes_perfil.py). What stays HERE is what a badge can COUNT - each
+# `kind` below is code in _progress() - so a new kind of badge still
+# means new code; a new badge of an existing kind ("Cien asados") doesn't.
+#
 # Each field, and what it's for:
 #   id        fixed identifier (never shown; used for HTML ids and the
-#             tests). Don't change it once published.
+#             tests). Kept from the old list for the first twelve.
 #   name      what members see.
 #   tier      "gold", "silver" or "bronze": decides the medal's colour.
-#   icon      a name from templates/_icons.html (Lucide). No flames or
-#             crossed knives: the brand avoids them.
+#   icon      a name from templates/_icons.html (Lucide).
 #   kind      what gets counted (see _progress() below): "asados",
 #             "fire", "cuts", "places", "photos", "streak" or "tenure".
 #   target    how many of that are needed (asados, times, months in a
@@ -64,58 +70,18 @@ ONLY_CONFIRMED = "asados.status = 'confirmado'"
 #             replaced with the name of the asado that completed it.
 #   milestone how it shows in "Su historia": "prize" (burgundy dot),
 #             "first" (green, first times) or "anniversary" (copper).
+# rule, story, unit and milestone are WRITTEN from kind + target
+# (ajustes_perfil.regla() etc.), never typed in: a new goal can't leave
+# a sentence quoting the old number.
 Badge = namedtuple("Badge", "id name tier icon kind target unit rule story milestone")
 
-BADGES = [
-    Badge("first_asado", "Primer asado", "bronze", "users", "asados", 1,
-          ("asado", "asados"),
-          "Se gana con el primer asado confirmado.",
-          "Su primer asado confirmado fue «{asado}».", "first"),
-    Badge("ten_asados", "Diez asados", "silver", "medal", "asados", 10,
-          ("asado", "asados"),
-          "Se gana con 10 asados confirmados.",
-          "Llegó a los 10 asados en «{asado}».", "prize"),
-    Badge("silver_jubilee", "Bodas de plata", "gold", "award", "asados", 25,
-          ("asado", "asados"),
-          "Se gana con 25 asados confirmados.",
-          "Cumplió 25 asados en «{asado}».", "prize"),
-    Badge("half_century", "Medio centenar", "gold", "trophy", "asados", 50,
-          ("asado", "asados"),
-          "Se gana con 50 asados confirmados.",
-          "Cumplió 50 asados en «{asado}».", "prize"),
-    Badge("first_fire", "Primer fuego", "bronze", "chef-hat", "fire", 1,
-          ("vez a cargo del fuego", "veces a cargo del fuego"),
-          "Se gana la primera vez que estás a cargo del fuego (rol Asador).",
-          "Estuvo a cargo del fuego por primera vez en «{asado}».", "first"),
-    Badge("steady_hand", "Mano firme", "silver", "hand", "fire", 10,
-          ("vez a cargo del fuego", "veces a cargo del fuego"),
-          "Se gana estando 10 veces a cargo del fuego (rol Asador).",
-          "Estuvo a cargo del fuego por décima vez en «{asado}».", "prize"),
-    Badge("ember_streak", "Racha de brasas", "bronze", "calendar-check", "streak", 3,
-          ("mes seguido", "meses seguidos"),
-          "Se gana yendo a asados 3 meses seguidos.",
-          "Fue a asados 3 meses seguidos; la racha se completó en «{asado}».", "prize"),
-    Badge("curious_butcher", "Carnicero curioso", "silver", "beef", "cuts", 5,
-          ("corte distinto", "cortes distintos"),
-          "Se gana estando en asados con 5 cortes de vacuno distintos.",
-          "Llegó a 5 cortes distintos en «{asado}».", "prize"),
-    Badge("globetrotter", "Trotamundos", "silver", "map", "places", 5,
-          ("lugar distinto", "lugares distintos"),
-          "Se gana yendo a asados en 5 lugares distintos.",
-          "Llegó a 5 lugares distintos en «{asado}».", "prize"),
-    Badge("photographer", "Ojo de fotógrafo", "bronze", "camera", "photos", 10,
-          ("foto", "fotos"),
-          "Se gana subiendo 10 fotos a asados confirmados.",
-          "Subió su décima foto en «{asado}».", "prize"),
-    Badge("one_year", "Un año de brasas", "silver", "cake", "tenure", 1,
-          ("día", "días"),
-          "Se gana al cumplir un año en Brasa.",
-          "Cumplió un año en Brasa.", "anniversary"),
-    Badge("two_years", "Dos años de brasas", "gold", "calendar-heart", "tenure", 2,
-          ("día", "días"),
-          "Se gana al cumplir dos años en Brasa.",
-          "Cumplió dos años en Brasa.", "anniversary"),
-]
+
+def badges_from(insignias):
+    """The Badge list for a list of ajustes_perfil.Insignia (normally
+    the ACTIVE ones, in display order)."""
+    return [Badge(i.id, i.nombre, i.medalla, i.icono, i.tipo, i.meta, TIPOS[i.tipo][1],
+                  regla(i.tipo, i.meta), historia(i.tipo, i.meta), hito(i.tipo, i.meta))
+            for i in insignias]
 
 # The tier names members read ("Insignia de oro").
 TIER_LABELS = {"gold": "Oro", "silver": "Plata", "bronze": "Cobre"}
@@ -296,11 +262,11 @@ def _progress(badge, data, since, today):
     raise ValueError(f"unknown badge kind: {badge.kind}")
 
 
-def compute(data, since, today):
-    """Every badge of ONE member, earned or not, in BADGES order. Each is
-    a dict ready for the template."""
+def compute(data, since, today, badge_list):
+    """Every badge of ONE member, earned or not, in badge_list order
+    (badges_from()). Each is a dict ready for the template."""
     results = []
-    for badge in BADGES:
+    for badge in badge_list:
         current, target, earned_on, asado, shows_missing = _progress(badge, data, since, today)
         earned = earned_on is not None
         missing = 0 if earned else max(target - current, 1)
@@ -328,7 +294,7 @@ def compute(data, since, today):
     return results
 
 
-def compute_group(db, arrivals, today):
+def compute_group(db, arrivals, today, badge_list):
     """
     The badges of EVERY member of the group, plus each badge's RARITY
     (the % of the group that has it). Rarity needs everyone, so it's all
@@ -338,10 +304,10 @@ def compute_group(db, arrivals, today):
     profiles.arrival_by_member(). Returns {member_id: [badges...]}.
     """
     members = [r["id"] for r in db.execute("SELECT id FROM users ORDER BY id")]
-    by_member = {m: compute(member_data(db, m), arrivals.get(m), today) for m in members}
+    by_member = {m: compute(member_data(db, m), arrivals.get(m), today, badge_list) for m in members}
 
     total = len(members)
-    for i in range(len(BADGES)):
+    for i in range(len(badge_list)):
         holders = sum(1 for m in members if by_member[m][i]["earned"])
         percent = round(100 * holders / total) if total else 0
         for m in members:
@@ -351,7 +317,7 @@ def compute_group(db, arrivals, today):
 
 def next_badge(badges):
     """The UNEARNED badge with the most progress: the "?" in the row and
-    the goal in "Lo que viene". On a tie, the first in BADGES wins (max()
+    the goal in "Lo que viene". On a tie, the first in the list wins (max()
     keeps the first). None once every badge is earned."""
     pending = [b for b in badges if not b["earned"]]
     return max(pending, key=lambda b: b["progress"]) if pending else None

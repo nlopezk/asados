@@ -51,13 +51,16 @@ _Avoid_: cuenta, user page, dashboard
 
 **Nivel**:
 A member's step on "El camino del fuego" (Aprendiz to Leyenda de la
-brasa), worked out from their total points. Never stored.
+brasa), worked out from their total points. Never stored. Where each
+level starts is a setting staff change in the Backoffice (Perfil).
 _Avoid_: rango (in code), rank, tier
 
 **Insignia**:
 A badge a member earns from what's already recorded (asados,
 times a cargo del fuego, cuts, places, photos, years). Worked out on
-every visit, never stored; only confirmed asados count.
+every visit, never stored; only confirmed asados count. Each one counts
+one thing up to a **meta** (its goal); staff set the goal, name, medal
+and icon in the Backoffice, and can retire one or add a new one.
 _Avoid_: logro, achievement, medalla (the medal is how it's drawn)
 
 **A cargo del fuego**:

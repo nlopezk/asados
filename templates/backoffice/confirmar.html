@@ -33,19 +33,26 @@
 </div>
 
 <p class="bo-note">
+    {% if es_perfil %}
+    Los niveles y las insignias se calculan cada vez que alguien abre un perfil,
+    así que el cambio se ve <strong>enseguida y hacia atrás</strong>: quien ya
+    cumple la regla nueva la tiene, quien ya no la cumple la pierde. Los puntos
+    de nadie cambian.
+    {% else %}
     Los asados ya confirmados no cambian: guardan los pesos con que se guardaron.
+    {% endif %}
     {% if cambia_pesos %}
     Los asados <strong>planificados</strong> toman los pesos nuevos la próxima vez
     que alguien los guarde (por ejemplo, al confirmarlos).
     {% endif %}
 </p>
 
-<form method="post" action="{{ url_for('backoffice.guardar_puntos') }}" class="bo-actions">
+<form method="post" action="{{ guardar_url }}" class="bo-actions">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% for nombre, valor in campos %}
     <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
     {% endfor %}
     <button type="submit" class="primary-button">{{ icon("circle-check") }}Confirmar</button>
-    <a class="secondary-button" href="{{ url_for('backoffice.puntos') }}">Cancelar</a>
+    <a class="secondary-button" href="{{ volver_url }}">Cancelar</a>
 </form>
 {% endblock %}

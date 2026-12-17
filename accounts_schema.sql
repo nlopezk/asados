@@ -192,3 +192,51 @@ CREATE TABLE IF NOT EXISTS ajustes_registro (
 -- Every foreign key gets an index (SQLite only indexes PRIMARY KEY and
 -- UNIQUE columns by itself - see CLAUDE.md, the v1.0.0 audit).
 CREATE INDEX IF NOT EXISTS idx_ajustes_registro_account_id ON ajustes_registro (account_id);
+
+-- =====================================================================
+-- PROFILE SETTINGS (Dec 2026): the profile's LEVELS and BADGES, edited
+-- by staff from the backoffice (/backoffice/perfil, ajustes_perfil.py).
+-- Until then they were config.py's LEVELS and badges.py's BADGES list.
+--
+-- Unlike the scoring weights, NOTHING is frozen from these: a member's
+-- level and badges are COMPUTED on every profile visit from what's
+-- already recorded (badges.py, profiles.py). So a change here applies
+-- at once to everybody, including what was already earned - the
+-- backoffice's confirmation page says so before saving.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- NIVELES — "El camino del fuego": a level per points threshold.
+-- ---------------------------------------------------------------------
+-- A level's NUMBER isn't stored: it's its place when sorted by `desde`
+-- (1 = the lowest). The lowest level must start at 0 points, so every
+-- member always has one; ajustes_perfil.py enforces that, since a
+-- CHECK can't look at other rows.
+CREATE TABLE IF NOT EXISTS niveles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    desde REAL NOT NULL UNIQUE CHECK (desde >= 0)   -- from how many points
+);
+
+-- ---------------------------------------------------------------------
+-- INSIGNIAS — the badges.
+-- ---------------------------------------------------------------------
+-- What a badge COUNTS (`tipo`) is fixed code in badges.py; staff choose
+-- the goal (`meta`), the name, the medal and the icon, and can add a
+-- new badge of an existing tipo ("100 asados"). The rule and the story
+-- a member reads are written from tipo + meta (ajustes_perfil.py), so
+-- changing the goal can never leave a sentence quoting the old number.
+CREATE TABLE IF NOT EXISTS insignias (
+    -- Fixed identifier: HTML ids and tests use it. The first twelve kept
+    -- badges.py's ids ('ten_asados'...); new ones get 'insignia-<n>'.
+    id TEXT PRIMARY KEY,
+    nombre TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    tipo TEXT NOT NULL CHECK (tipo IN ('asados', 'fire', 'cuts', 'places', 'photos', 'streak', 'tenure')),
+    meta INTEGER NOT NULL CHECK (meta >= 1 AND meta <= 1000),
+    medalla TEXT NOT NULL CHECK (medalla IN ('gold', 'silver', 'bronze')),
+    icono TEXT NOT NULL,                -- a name from templates/_icons.html
+    -- Retired badges stop being shown or computed. Never deleted, so
+    -- reactivating one brings it back as it was.
+    activa INTEGER NOT NULL DEFAULT 1 CHECK (activa IN (0, 1)),
+    orden INTEGER NOT NULL
+);

@@ -41,6 +41,9 @@
             <a href="{{ url_for('backoffice.puntos') }}"
                class="bo-link{% if actual in ['backoffice.puntos', 'backoffice.revisar_puntos', 'backoffice.guardar_puntos'] %} bo-current{% endif %}"
                {% if actual == 'backoffice.puntos' %}aria-current="page"{% endif %}>{{ icon("trophy") }}Puntos</a>
+            <a href="{{ url_for('backoffice.perfil') }}"
+               class="bo-link{% if actual in ['backoffice.perfil', 'backoffice.revisar_perfil', 'backoffice.guardar_perfil'] %} bo-current{% endif %}"
+               {% if actual == 'backoffice.perfil' %}aria-current="page"{% endif %}>{{ icon("award") }}Perfil</a>
             <a href="{{ url_for('backoffice.registro') }}"
                class="bo-link{% if actual == 'backoffice.registro' %} bo-current{% endif %}"
                {% if actual == 'backoffice.registro' %}aria-current="page"{% endif %}>{{ icon("history") }}Registro</a>

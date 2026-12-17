@@ -72,6 +72,7 @@ add their own members from the app's **Configuración** page.
    python migrate_add_asado_status.py
    python migrate_add_fotos.py
    python migrate_add_backoffice.py
+   python migrate_add_perfil_ajustes.py
    ```
 6. *(Optional)* **Fill a test group with random data**, so you have
    something to click around and filter. ⚠️ It writes into the group
@@ -153,7 +154,9 @@ As_app/
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
 ├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
 ├── migrate_add_backoffice.py <- accounts.db: staff flag + the scoring settings (moved out of config.py)
+├── migrate_add_perfil_ajustes.py <- accounts.db: the profile's levels and badges (moved out of code)
 ├── ajustes.py              <- The scoring settings (options + weights): read, review, save
+├── ajustes_perfil.py       <- The profile's levels and badges: read, review, save, and their wording
 ├── backoffice.py           <- The staff-only backoffice at /backoffice (its routes)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
 ├── wrapped.py              <- Brasa Wrapped: the June/December summary cards, calculated live (#39)
@@ -332,6 +335,7 @@ python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
 python3 migrate_add_fotos.py
 python3 migrate_add_backoffice.py
+python3 migrate_add_perfil_ajustes.py
 ```
 
 **4. Click "Reload" on the Web tab.** The new code goes live here, and
