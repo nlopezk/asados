@@ -17,6 +17,32 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.2.0] - 2026-12-17
+> **No migration in this release.** Deploy as usual: backup, `git pull`,
+> run the migrations (each one just says it's already applied), Reload.
+
+### Added
+- **Calculadora de Asado (#7).** Tell it how many men, women and
+  children are coming, plated lunch or picoteo, charcoal or gas, and
+  which meats, and it says how much to buy: kilos of meat split by
+  type, plus charcoal, bread, drinks, salads and salt. A result is a
+  link you can send to the group. It saves nothing and never touches
+  the points. Its numbers come from Corrales del Sur's public
+  calculator for now, and can be replaced with the group's own.
+- **Herramientas**, a new menu item: a page with the group's tools,
+  today the Calculadora.
+- **Your name in the menu is now a link to your own profile.**
+
+### Changed
+- **The menu is shorter**: "Base de Asados" now reads "Base" (the page
+  keeps its full name), and **Ubicaciones moved into Config**, as a
+  card under Mi Perfil. With Herramientas added, the menu still fits in
+  one row on any screen 1203px wide or more, including 1280px and
+  1366px laptops.
+- The home page's Calculadora button is gone; the calculator lives
+  under Herramientas.
+
+
 ## [3.1.0] - 2026-11-28
 > **Includes a migration: `migrate_add_fotos.py`.** On the server, run
 > it with the others **before** clicking Reload: the new code needs the

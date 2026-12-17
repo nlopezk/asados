@@ -247,7 +247,7 @@ As_app/
   numbers all live at the top of `calculadora.py`; version 1 uses the
   rules of Corrales del Sur's public calculator. Saves nothing, never
   affects points.
-- **Ubicaciones** (`/ubicaciones`) — a reusable pool of saved places to
+- **Ubicaciones** (`/ubicaciones`, from Config) — a reusable pool of saved places to
   quick-fill the asado form, so a recurring spot doesn't need retyping.
 - **Registro de Actividad** (`/actividad`) — who created, edited, or deleted
   each asado, with a field-by-field diff of every edit.

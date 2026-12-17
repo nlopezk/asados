@@ -195,7 +195,10 @@ Phase 5 – Make it responsive. Improve CSS/layout so it works well on phones, s
 Phase 6 – Deploy. Put it online (e.g. Render, Railway, Fly.io — all have free tiers) so others can actually use it from their phones.
 Phase 7+ – Advanced. Photo uploads, notifications, a proper mobile app wrapper (e.g. Capacitor) or React Native, richer stats/dashboards, etc.
 
-**Currently at v3.1.0: Phases 1-6 are done, and Phase 4 is complete.**
+**Currently at v3.2.0: Phases 1-6 are done, and Phase 4 is complete.**
+3.2.0 added the Calculadora de Asado (#7) under a new Herramientas
+page, and reshuffled the navbar (see "Calculadora de Asado" and the
+navbar notes below).
 3.1.0 added photos: a Galería per asado, stored on Cloudinary (#28) -
 the first Phase 7+ item (see "Fotos (#28)" below).
 3.0.0 renamed the app Brasa and moved it to the committee's Brasa brand
