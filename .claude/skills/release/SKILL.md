@@ -29,7 +29,8 @@ not the owner, stop and say so.
    `main` is easily behind.
 1. `python .claude/skills/release/release_check.py` checks for data files or secrets that
    are tracked or committable, confirms you're on `main` and **not behind GitHub**, prints
-   every version number, and confirms every `migrate_*.py` is in README's deploy list. **Any
+   every version number, checks the `migrations/mNNN_*.py` numbering (unique, no gaps) and
+   that README/WORKFLOW's deploy steps say `manage.py migrate`. **Any
    PROBLEM line blocks the release.** Fix it, or explain it to the user, before going on.
 2. Look at what's going out: `git log v<last>..HEAD --oneline`, plus the working-tree changes
    the check listed. If there are uncommitted changes, ask whether they belong in this release.
@@ -41,8 +42,8 @@ not the owner, stop and say so.
    token, CSRF, or anything that renders user-typed text.
 
 ## Step 2: Is there a migration in this release?
-The check prints `NEW/CHANGED since v<last>` for migration scripts. If there is one:
-- it must be at the END of README's step-3 list (the `new-migration` skill does this),
+The check prints `NEW/CHANGED since v<last>` for files in `migrations/`. If there is one:
+- it needs no list entry anywhere: `manage.py migrate` discovers it by its number,
 - the CHANGELOG entry must say so, and
 - the deploy checklist in step 7 must make "run it BEFORE Reload" impossible to miss.
 
@@ -85,20 +86,22 @@ months out of date. Fix what's wrong, and tell the user what you changed.
 
 ## Step 7: Hand over the server checklist
 Print this for the user to follow in a PythonAnywhere **Bash console**, filling in the
-version and copying the migration list **exactly from README's deploy step 3**:
+version:
 
 ```bash
 cd ~/asados
-python3 backup_db.py          # 1. your own backup first - accounts.db + every group
+python3 manage.py backup      # 1. your own backup first - accounts.db + every group
 git pull                      # 2. new code arrives; the OLD code keeps serving
-python3 migrate_add_cortes.py # 3. EVERY migration, oldest first (copy from README)
-python3 migrate_fix_schema_drift.py
-python3 migrate_to_groups.py
-#    ... any newer ones, in README order
+python3 manage.py migrate     # 3. EVERY migration, oldest first, on every database
 ```
+**One-time exception:** the first release after the Dec 2026 reorganisation (the one that
+added `manage.py`) is pulled onto a server that doesn't have `manage.py` YET, so its step 1
+is the old `python3 backup_db.py`. From then on, the block above as written.
+
 Then:
-- **Read each migration's output.** Every group must end in `Migration OK` (or `ALREADY`
-  present/migrated). If any doesn't: **STOP, don't Reload**, and restore from the backup path
+- **Read the migrate output.** Every database must end in `Migration OK` (or say everything
+  was ALREADY present), and the last line must be `All N migrations OK on every database.` If
+  it says `STOPPED at migration NNN`: **STOP, don't Reload**, and restore from the backup path
   it printed.
 - **4. Web tab → Reload.** This is the moment the new version goes live. It comes last, so
   visitors never hit a page whose table doesn't exist yet.

@@ -37,7 +37,7 @@ groups/<another-group>.db
 Everyone logs in on the same page; the app opens **only** the logged-in
 person's group file, so one group can never see another's data. For now
 each login belongs to exactly one group. Groups are created by the site
-owner from the terminal (`manage_groups.py`); each group's admins then
+owner from the terminal (`manage.py create-group`); each group's admins then
 add their own members from the app's **Configuración** page.
 
 ## How to run it locally
@@ -48,38 +48,27 @@ add their own members from the app's **Configuración** page.
    ```
    pip install -r requirements.txt
    ```
-4. **Set up the data.** Pick the one that matches your situation:
-   - **You have an `asados.db` from before v2.0** (e.g. one downloaded
-     from the live site) — convert it. This only COPIES it into the new
-     layout; `asados.db` itself is never modified:
-     ```
-     python migrate_to_groups.py
-     ```
-   - **Brand-new, empty install** — create the first group together
-     with its first admin:
-     ```
-     python manage_groups.py create parrilla-y-alma "Parrilla y Alma" nico "nico" "Don Nicola"
-     ```
-5. **Run every migration** (safe to run any time — each one says
-   "already present" if there's nothing to do, and runs on every
-   group). This is the same list, in the same order, as the deploy's
-   step 3 below; keep the two in step:
+4. **Set up the data.** On a brand-new, empty install, create the first
+   group together with its first admin:
    ```
-   python migrate_add_cortes.py
-   python migrate_fix_schema_drift.py
-   python migrate_to_groups.py
-   python migrate_locations_unique_name.py
-   python migrate_add_asado_status.py
-   python migrate_add_fotos.py
-   python migrate_add_backoffice.py
-   python migrate_add_perfil_ajustes.py
+   python manage.py create-group parrilla-y-alma "Parrilla y Alma" nico "nico" "Don Nicola"
+   ```
+   (Only if you have an `asados.db` from before v2.0: convert it once
+   with `python -m migrations.archive.to_groups`. It COPIES it into the
+   new layout; `asados.db` itself is never modified.)
+5. **Run the migrations** (safe any time: each one says "already
+   present" if there's nothing to do). One command runs every migration
+   in `migrations/`, oldest first, on accounts.db and every group, the
+   same command the deploy uses:
+   ```
+   python manage.py migrate
    ```
 6. *(Optional)* **Fill a test group with random data**, so you have
    something to click around and filter. ⚠️ It writes into the group
    you name — use a throwaway one, never a group whose standings matter:
    ```
-   python manage_groups.py create prueba "Prueba" prueba "prueba" "Prueba Admin"
-   python seed_random_asados.py prueba 150
+   python manage.py create-group prueba "Prueba" prueba "prueba" "Prueba Admin"
+   python manage.py seed prueba 150
    ```
 7. **Run the app:**
    ```
@@ -106,77 +95,86 @@ real, authoritative copy.
 
 ## Other useful commands
 
+Every terminal job is a subcommand of `manage.py`
+(`python manage.py --help` lists them, `python manage.py <command> --help`
+explains one):
+
 ```bash
 # Groups (site owner only — anyone with this terminal)
-python manage_groups.py list                       # every group, its member count and export token
-python manage_groups.py rename <slug> "<New name>" # the slug and file never change, only the name
-python manage_groups.py create <slug> "<Name>" <admin_user> <admin_password> "<Admin display name>"
+python manage.py groups                              # every group, its member count and export token
+python manage.py rename-group <slug> "<New name>"    # the slug and file never change, only the name
+python manage.py create-group <slug> "<Name>" <admin_user> <admin_password> "<Admin display name>"
 
 # The Backoffice (/backoffice): who may open it. Site-wide, terminal only.
-python manage_groups.py staff <username> on|off
-python manage_groups.py staff-create <username> <password>   # a backoffice-only login, no group
+python manage.py staff <username> on|off
+python manage.py create-staff <username> <password>  # a backoffice-only login, no group
 
 # Add one person to a group from the terminal (group admins can also
 # do this from Configuración). Usernames are unique across the whole site.
-python create_user.py <group-slug> <username> <password> "<Name>" [admin|normal]
+python manage.py create-user <group-slug> <username> <password> "<Name>" [admin|normal]
 
 # On-demand backup of accounts.db + every group, into backups/
 # (each group's file is ALSO backed up automatically on every new asado).
-python backup_db.py [retention_days]
+python manage.py backup [retention_days]
 
-# After editing the cow diagram (vaca_svg.svg) in Inkscape: check that
-# every cut still has exactly one correctly-named region, then
-# regenerate the partial the app actually renders. Never edit
+# Migrations: all of them (the deploy), the list, or one on a test copy.
+python manage.py migrate
+python manage.py migrate --list
+python manage.py migrate --only 5 path/to/copy.db
+
+# Photos on Cloudinary that no asado points at (--delete to remove them).
+python manage.py cleanup-fotos [--delete]
+
+# After editing the cow diagram (tools/cow/vaca_svg.svg) in Inkscape:
+# check that every cut still has exactly one correctly-named region,
+# then regenerate the partial the app actually renders. Never edit
 # templates/_cow_svg.html by hand — this overwrites it.
-python check_cow_svg.py vaca_svg.svg
-python build_cow_partial.py
+python tools/cow/check_cow_svg.py tools/cow/vaca_svg.svg
+python tools/cow/build_cow_partial.py
 ```
 
 ## Project structure
 
 ```
 As_app/
-├── WORKFLOW.md             <- Step-by-step guide: what to do, and the commands for it
-├── app.py                  <- Flask routes, login/session logic (the "brain")
-├── accounts.py             <- Logins, groups and memberships: the ONE place "which group?" is decided
-├── accounts_schema.sql     <- Tables of accounts.db (never drops anything)
-├── schema.sql              <- Tables of a group's database (only ever for a NEW, empty group)
-├── config.py               <- Point weights + the points formula (EDIT HERE to tweak scoring)
-├── asado_record.py         <- THE place an asado is saved/edited/deleted (validation, frozen weights, child rows)
-├── activity_log.py         <- Writes the "who changed what" log + builds edit diffs
-├── backup_db.py            <- Safe SQLite snapshot helper (used automatically + manually)
-├── manage_groups.py        <- Terminal tool: create / list / rename groups
-├── create_user.py          <- Terminal script to add a login to a group
-├── migrate_add_cortes.py   <- Additive schema migration (the pattern for future ones)
-├── migrate_fix_schema_drift.py <- Adds 3 missing FK indexes + the locations NOT NULL constraints
-├── migrate_to_groups.py    <- v2.0: converts the old single asados.db into the groups layout
-├── migrate_locations_unique_name.py <- v2.0.1: locations.name UNIQUE for groups created since 2.0
-├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
-├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
-├── migrate_add_backoffice.py <- accounts.db: staff flag + the scoring settings (moved out of config.py)
-├── migrate_add_perfil_ajustes.py <- accounts.db: the profile's levels and badges (moved out of code)
-├── ajustes.py              <- The scoring settings (options + weights): read, review, save
-├── ajustes_perfil.py       <- The profile's levels and badges: read, review, save, and their wording
-├── backoffice.py           <- The staff-only backoffice at /backoffice (its routes)
-├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
-├── standings.py            <- "Who's ahead": totals, shared places, listing order - every page uses it (#14)
-├── formatting.py           <- Spanish months, decimal commas: how numbers and dates are written
-├── wrapped.py              <- Brasa Wrapped: the June/December summary cards, calculated live (#39)
-├── calculadora.py          <- Calculadora de Asado: its parameters (EDIT HERE) and its maths
-├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
-├── vaca_svg.svg            <- SOURCE artwork for the cow diagram (edit this in Inkscape)
-├── build_cow_partial.py    <- Turns vaca_svg.svg into templates/_cow_svg.html
-├── check_cow_svg.py        <- Validates the drawing against config.py's cut list
-├── seed_random_asados.py   <- Fills a (test!) group with random data
+├── app.py                  <- Flask routes, login/session logic (PythonAnywhere imports this)
+├── manage.py               <- EVERY terminal job: migrate, backup, groups, users, seed...
+├── brasa/                  <- The app's own modules (no Flask in most of them)
+│   ├── accounts.py             (logins, groups, memberships: the ONE place "which group?" is decided)
+│   ├── config.py               (the points FORMULA + the beef cuts; weights live in the backoffice)
+│   ├── asado_record.py         (THE place an asado is saved/edited/deleted)
+│   ├── activity_log.py         (the "who changed what" log + edit diffs)
+│   ├── ajustes.py              (scoring settings: options + weights - read, review, save)
+│   ├── ajustes_perfil.py       (the profile's levels and badges, and their wording)
+│   ├── backoffice.py           (the staff-only /backoffice routes)
+│   ├── standings.py            ("who's ahead": totals, shared places, order - #14)
+│   ├── formatting.py           (Spanish months, decimal commas)
+│   ├── profiles.py, badges.py  (the Perfil page's numbers and badges - #34)
+│   ├── wrapped.py              (Brasa Wrapped, calculated live - #39)
+│   ├── calculadora.py          (Calculadora de Asado: its parameters and its maths)
+│   ├── fotos.py                (photos on Cloudinary: signing, URLs, checks - #28)
+│   ├── backup_db.py            (safe SQLite snapshots, automatic + `manage.py backup`)
+│   └── commands/               (what manage.py runs: groups, users, seed, fotos_cleanup)
+├── migrations/             <- Schema changes for EXISTING databases, run by `manage.py migrate`
+│   ├── __init__.py             (the runner: finds mNNN_*.py, runs them in order)
+│   ├── engine.py               (what every migration does: backup, one transaction, row counts)
+│   ├── m001_add_cortes.py ... m007_add_perfil_ajustes.py  (one file per change, numbered)
+│   └── archive/to_groups.py    (v2.0's one-time conversion; not part of the deploy run)
+├── db/
+│   ├── schema.sql              (tables of a group's database - only ever for a NEW, empty group)
+│   └── accounts_schema.sql     (tables of accounts.db - never drops anything)
+├── tools/cow/              <- The cow drawing: vaca_svg.svg (edit in Inkscape) + its build/check scripts
 ├── requirements.txt        <- Python packages needed
+├── WORKFLOW.md             <- Step-by-step guide: what to do, and the commands for it
 ├── CLAUDE.md               <- Context/decisions notes (the "why") — see above
 ├── CHANGELOG.md            <- What changed, per version
+├── GLOSSARY.md, docs/      <- Words, brand, ADRs (decisions), research notes
 ├── Phases                  <- The original roadmap this was built against
 ├── secret_key.txt          <- Auto-generated on first run. NEVER commit (gitignored)
+├── cloudinary.txt          <- Photo storage credentials, one per machine (gitignored)
 ├── accounts.db             <- Logins + groups (gitignored)
 ├── groups/                 <- One database per group (gitignored)
 ├── asados.db               <- The pre-v2.0 database; kept untouched as a fallback (gitignored)
-├── export_token.txt        <- Pre-v2.0 export token; copied into accounts.db, no longer read (gitignored)
 ├── backups/                <- Snapshots: backups/<group-slug>/ and backups/accounts/ (gitignored)
 ├── templates/              <- HTML pages (Jinja2)
 │   ├── base.html               (shared layout: navbar, footer)
@@ -189,7 +187,7 @@ As_app/
 │   ├── _icons.html             (the app's line icons: icon("name") macro, Lucide, ISC)
 │   ├── _brand.html             (the Brasa "B" in the header, from static/brand/)
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
-│   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
+│   ├── _cow_svg.html           (GENERATED from tools/cow/vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
 │   ├── herramientas.html       (the tools page: one card per tool)
 │   ├── calculadora.html        (how much meat, charcoal, bread and drinks to buy)
@@ -225,7 +223,7 @@ As_app/
   server (see WORKFLOW.md 8.6); without it photos are simply off.
 - **Login** — session-based username/password, one login page for
   everyone. No public sign-up: accounts are created by a group's admin
-  (in-app) or via `create_user.py`. Roles are `admin` or `normal`, **per
+  (in-app) or via `manage.py create-user`. Roles are `admin` or `normal`, **per
   group**. Usernames are unique across the whole site.
 - **Asados** — date, name, description, one or more meat types, cooking
   method, surface, venue, an optional address/map pin, headcount and total
@@ -277,7 +275,7 @@ As_app/
   participation) with a full CSV export, plus a token-gated version of
   that same export (`/export/base-asados.csv?token=...`) meant for
   Google Sheets `IMPORTDATA()` → Looker Studio dashboards. Each group
-  has its own token (`manage_groups.py list`). See `CLAUDE.md`'s
+  has its own token (`manage.py groups`). See `CLAUDE.md`'s
   "Looker Studio / Google Sheets export" section for why it's
   token-gated instead of login-gated.
 - **Cortes de Vacuno** — an interactive, hand-drawn Chilean beef-cuts
@@ -306,9 +304,11 @@ As_app/
 There's no CI/CD. Deploying is a short manual checklist in a
 PythonAnywhere **Bash console**, plus one button on the **Web** tab.
 
-> **Upgrading the live site from 1.x to 2.0?** That one deploy is
-> different — follow [the one-time v2.0 upgrade](#one-time-upgrade-from-1x-to-20)
-> below instead, then use this checklist from then on.
+> **The first deploy after the Dec 2026 reorganisation** (the release
+> that added `manage.py`) is pulled onto a server that doesn't have
+> `manage.py` yet, so ITS step 1 is the old `python3 backup_db.py`.
+> Every deploy after that uses the steps exactly as written below. The
+> WSGI file needs no change: `app.py` stayed where it was.
 
 The live site runs against its own `accounts.db` and `groups/` on
 PythonAnywhere's disk — **completely separate files** from your local
@@ -323,26 +323,20 @@ they're gitignored, so `git pull` cannot touch them.
 #    yours: it costs a second and it is the thing you will want if a
 #    deploy ever goes sideways.
 cd ~/asados
-python3 backup_db.py
+python3 manage.py backup
 
 # 2. Pull the new code. This does NOT restart the site — the old code
 #    keeps serving visitors while you finish the remaining steps.
 git pull
 
-# 3. Apply any schema changes. ALWAYS run EVERY migration, oldest
-#    first, on every deploy. Each is additive and idempotent: one
-#    that has already been applied prints "already present" and
-#    changes nothing — and each runs on EVERY group's database.
-#    That is the point - there is then nothing to work out about
-#    whether this particular release "needs" it.
-python3 migrate_add_cortes.py
-python3 migrate_fix_schema_drift.py
-python3 migrate_to_groups.py
-python3 migrate_locations_unique_name.py
-python3 migrate_add_asado_status.py
-python3 migrate_add_fotos.py
-python3 migrate_add_backoffice.py
-python3 migrate_add_perfil_ajustes.py
+# 3. Apply any schema changes. This runs EVERY migration in
+#    migrations/, oldest first, on accounts.db and on every group's
+#    database, on every deploy. Each is additive and idempotent: one
+#    that has already been applied says "already present" and changes
+#    nothing. That is the point - there is nothing to work out about
+#    whether this particular release "needs" one. It stops at the
+#    first one that fails.
+python3 manage.py migrate
 ```
 
 **4. Click "Reload" on the Web tab.** The new code goes live here, and
@@ -359,7 +353,7 @@ never see a broken page.
 ### What step 3 prints, and what to look for
 
 Each migration reports every table's row count before and after, once
-per group, so you can see with your own eyes that nothing was lost:
+per database, so you can see with your own eyes that nothing was lost:
 
 ```
 asado_cortes was ALREADY present — this run changed nothing.
@@ -374,13 +368,13 @@ participations                348      348   ok
 Migration OK: asado_cortes present, every existing table untouched.
 ```
 
-`migrate_to_groups.py` just says `ALREADY migrated` after the v2.0
-upgrade. Your live numbers will be **bigger than your local ones** —
-that's expected; the scripts compare before against after, not
-against any fixed number.
+Your live numbers will be **bigger than your local ones** — that's
+expected; the migrations compare before against after, not against any
+fixed number. The very last line should be
+`All N migrations OK on every database.`
 
-If any group's last line says anything other than `Migration OK`,
-**stop and do not Reload.** Restore from the backup path it printed.
+If it says `STOPPED at migration NNN` instead, **stop and do not
+Reload.** Restore from the backup path that migration printed.
 
 ### Checking it worked
 
@@ -397,13 +391,13 @@ No deploy needed — just a Bash console:
 
 ```bash
 cd ~/asados
-python3 manage_groups.py create los-del-sur "Los del Sur" pedro "a-real-password" "Don Pedro"
+python3 manage.py create-group los-del-sur "Los del Sur" pedro "a-real-password" "Don Pedro"
 ```
 
 Give Pedro his username and password; he logs in at the same address
 as everyone else and adds his group from **Configuración**. No Reload
-needed — the app finds new groups on its own. `python3 manage_groups.py
-list` shows the group's export token if they want the Google Sheets
+needed — the app finds new groups on its own. `python3 manage.py
+groups` shows the group's export token if they want the Google Sheets
 link.
 
 ### Things not to do on the server
@@ -411,13 +405,13 @@ link.
 - **Never delete or replace `accounts.db` or anything in `groups/`.**
   They ARE the live data. `accounts.db` alone is every login on the
   site; a group's file is that group's whole history.
-- **Never run `schema.sql` by hand against an existing file.** It
-  starts with `DROP TABLE`. `manage_groups.py create` is the only thing
+- **Never run `db/schema.sql` by hand against an existing file.** It
+  starts with `DROP TABLE`. `manage.py create-group` is the only thing
   that should ever run it, and it refuses to touch a file that exists.
   (The old `init_db()` one-liner is gone for exactly this reason.)
-- **Don't run `seed_random_asados.py` against a real group.** Random
+- **Don't run `manage.py seed` against a real group.** Random
   asados count in the standings like real ones.
-- **Don't run `build_cow_partial.py`.** The file it generates
+- **Don't run `tools/cow/build_cow_partial.py`.** The file it generates
   (`templates/_cow_svg.html`) is committed, so the server already has
   it. That script is for your machine, after editing the drawing.
 - **Don't `pip install` unless `requirements.txt` actually changed.**
@@ -427,59 +421,16 @@ link.
 See `CLAUDE.md`'s Phase 6 section for how the deployment is wired up
 (paths, virtualenv, the WSGI file's `chdir`).
 
-## One-time upgrade from 1.x to 2.0
+## The 1.x to 2.0 upgrade (done, Oct 2026)
 
-v2.0 converts the single `asados.db` into the groups layout. The live
-site's data becomes the group **"Parrilla y Alma"**. Do this once, in
-one sitting — steps 4 and 5 should be seconds apart.
-
-```bash
-# 0. In the browser first: PythonAnywhere -> Files -> download
-#    asados.db to your computer, under a dated name
-#    (e.g. asados_live_2026-10-20.db). Your offsite copy.
-
-# 1. Backup (this runs the OLD backup script - still the right one).
-cd ~/asados
-python3 backup_db.py
-
-# 2. Pull v2.0.
-git pull
-
-# 3. The existing migrations. Before the conversion they run on
-#    asados.db, as always - expect "already present".
-python3 migrate_add_cortes.py
-python3 migrate_fix_schema_drift.py
-
-# 4. The conversion. Read the table it prints: every row must say "ok",
-#    and the last line must say "Migration OK". If not, STOP - don't
-#    Reload; nothing has changed for visitors yet.
-python3 migrate_to_groups.py
-```
-
-**5. Reload on the Web tab — straight away.** Until you do, the old
-code is still running and still writing to `asados.db`; an asado saved
-in that gap would land in the old file, not in the group.
-
-```bash
-# 6. Check nothing slipped into the old file during that gap.
-python3 migrate_to_groups.py --verify
-```
-
-**7. Log in on the live site** with your usual username and password.
-**Everyone has to log in once again** after this upgrade (old login
-cookies aren't recognised); their passwords are unchanged. The footer
-should read "Parrilla y Alma · v2.0.0", and the Google Sheets link
-keeps working with no change — its token was carried over.
-
-**If something goes wrong:** `asados.db` was never modified, so going
-back to 1.x is `git checkout v1.7.4` + Reload, and the site picks it up
-exactly as it was. The one catch: anything entered *after* the upgrade
-lives only in `groups/parrilla-y-alma.db` and would need re-entering.
-
-**Afterwards:** leave `asados.db` and `export_token.txt` where they
-are for a few weeks, as the fallback. Nothing reads them any more. Once
-you're confident, they can be deleted (`asados.db` still contains the
-old password hashes, so don't move it anywhere shared).
+v2.0 converted the single `asados.db` into the groups layout; the live
+site's data became the group **"Parrilla y Alma"**. It is done on every
+machine that matters. The script is kept in
+`migrations/archive/to_groups.py` (`python -m migrations.archive.to_groups
+[--verify]`), outside the deploy run, and its step-by-step procedure is
+in this README's history (`git show v3.4.0:README.md`). Leave
+`asados.db` where it is as the 1.x fallback; it still contains old
+password hashes, so don't move it anywhere shared.
 
 ## Git release workflow
 

@@ -10,7 +10,7 @@
 #
 # Exit code 0 = identical, 1 = differences found (each one printed).
 #
-# WHY THIS EXISTS: migrate_fix_schema_drift.py was written because the
+# WHY THIS EXISTS: m002_fix_schema_drift.py was written because the
 # v1.7.3 audit found real databases quietly NOT matching schema.sql -
 # three missing indexes, and NOT NULL constraints that schema.sql
 # promised but the live table never had. Nothing errored; the drift was
@@ -89,7 +89,7 @@ def describe(conn):
             #     constraint IS a unique index, enforced identically. It
             #     matters because a migration can't add a column-level
             #     UNIQUE without rebuilding the table, but CAN add a unique
-            #     index (see migrate_locations_unique_name.py);
+            #     index (see m003_locations_unique_name.py);
             #   * an ordinary index -> by its name, as written in schema.sql.
             if origin == "pk":
                 key = f"(PRIMARY KEY on {', '.join(cols)})"
@@ -150,10 +150,10 @@ def main():
     args = parser.parse_args()
 
     if args.accounts:
-        schema_file = REPO_ROOT / "accounts_schema.sql"
+        schema_file = REPO_ROOT / "db" / "accounts_schema.sql"
         targets = [Path(p) for p in args.paths] or [REPO_ROOT / "accounts.db"]
     else:
-        schema_file = REPO_ROOT / "schema.sql"
+        schema_file = REPO_ROOT / "db" / "schema.sql"
         targets = [Path(p) for p in args.paths] or registered_groups(REPO_ROOT / "accounts.db")
 
     expected = describe(reference_from_sql(schema_file))

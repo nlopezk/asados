@@ -26,7 +26,7 @@ from datetime import date          # "today" for the profile page's monthly bar 
 from urllib.parse import urlparse  # checking login's ?next= stays on this site — see is_safe_next_url()
 from flask import Flask, render_template, request, redirect, url_for, g, jsonify, session, Response
 from werkzeug.security import check_password_hash, generate_password_hash
-from config import (
+from brasa.config import (
     FORMULA, VARIABLE_LABELS,
     # Descriptive-only, never scored — see config.py's NON-SCORING banner.
     CORTES_VACUNO,
@@ -34,23 +34,23 @@ from config import (
 # The scoring SETTINGS (every option of every variable and its weight)
 # live in accounts.db since Dec 2026, changed from the backoffice - see
 # ajustes.py, and current_puntos() below for how a request reads them.
-import ajustes
-import backoffice                   # the staff-only "site" at /backoffice - see backoffice.py
-from backup_db import backup_database
-from activity_log import now_timestamp
+from brasa import ajustes
+from brasa import backoffice                   # the staff-only "site" at /backoffice - see backoffice.py
+from brasa.backup_db import backup_database
+from brasa.activity_log import now_timestamp
 # Saving, editing and deleting an asado (and its child rows, frozen
 # weights and activity log) all live in asado_record.py since 2.1.0 -
 # the routes below only handle the HTTP side. parse_decimal moved there
 # with it; /ubicaciones uses it too.
-import asado_record
-from asado_record import parse_decimal
-import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
-import formatting                   # numbers, dates and month names, written the Chilean way
-import standings                    # "who's ahead": totals, places, listing order (issue #14)
-import profiles                     # the member profile: points, level, badges, history (issue #34)
-import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
-import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
-from accounts import (
+from brasa import asado_record
+from brasa.asado_record import parse_decimal
+from brasa import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+from brasa import formatting                   # numbers, dates and month names, written the Chilean way
+from brasa import standings                    # "who's ahead": totals, places, listing order (issue #14)
+from brasa import profiles                     # the member profile: points, level, badges, history (issue #34)
+from brasa import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
+from brasa import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
+from brasa.accounts import (
     connect_existing, group_db_path, find_account_by_username, resolve_membership,
     find_group_by_export_token, create_member_account, delete_member_account,
 )
@@ -73,7 +73,7 @@ from accounts import (
 ACCOUNTS_DATABASE = "accounts.db"
 GROUPS_DIR = "groups"
 # Automatic backups go to backups/<group-slug>/, one folder per group,
-# so retention (backup_db.py's pruning) is counted per group too.
+# so retention (brasa/backup_db.py's pruning) is counted per group too.
 BACKUP_ROOT = "backups"
 
 # Shown in the small footer on every page (see base.html) — bumped by
@@ -380,7 +380,7 @@ else:
 # Until v2.0 this was ONE token read from export_token.txt. It is now
 # one token PER GROUP, stored in accounts.db's asado_groups table (see
 # accounts_schema.sql) — the token is also what tells the no-login
-# export route WHICH group's data to send. migrate_to_groups.py copied
+# export route WHICH group's data to send. migrations/archive/to_groups.py copied
 # the old file's value into the first group, so existing Sheets links
 # kept working; export_token.txt itself is no longer read by anything.
 # See base_asados_csv_export() below.
@@ -524,7 +524,7 @@ def close_db(exception=None):
 # included) against the one database the app used. It's gone on
 # purpose: with real data in every group file, a one-liner that wipes
 # whichever file is current was a loaded gun. A brand-new group's empty
-# database is created by `manage_groups.py create` instead, which refuses to
+# database is created by `manage.py create-group` instead, which refuses to
 # touch a file that already exists.
 
 
@@ -1006,7 +1006,7 @@ def logout():
 # ---------------------------------------------------------------------
 # Every logged-in user can change their own name/password here. Admins
 # (users.role == "admin") additionally see a user-management panel to
-# create or delete accounts, replacing the terminal-only create_user.py
+# create or delete accounts, replacing the terminal-only manage.py create-user
 # script for day-to-day use (that script remains the way to create the
 # very first admin account, since this page requires being logged in
 # already).
@@ -1068,7 +1068,7 @@ def update_profile():
 @admin_required
 def create_user_route():
     """Admin-only: create a new account without needing terminal access
-    to create_user.py. The new person joins THIS admin's group (the
+    to manage.py create-user. The new person joins THIS admin's group (the
     current group) — a group admin can't create members anywhere else."""
     db = get_db()
     username = request.form.get("username", "").strip()
@@ -1852,7 +1852,7 @@ def backup_current_group():
     """
     Automatic backup of the CURRENT group's database - after a new asado
     is added, and after one is confirmed (the moment its points enter
-    the standings, issue #17). See backup_db.py for why this is a safe
+    the standings, issue #17). See brasa/backup_db.py for why this is a safe
     SQLite-level backup and not just a file copy.
 
     Called AFTER the commit, and never raises: if the backup itself
@@ -2235,7 +2235,7 @@ def delete_asado(asado_id):
         return "Asado no encontrado.", 404
     # After the commit, and never able to fail the delete: if Cloudinary
     # can't be reached, the asado is gone anyway and the leftover photos
-    # are what cleanup_fotos.py lists later (an agreed trade-off - a
+    # are what manage.py cleanup-fotos lists later (an agreed trade-off - a
     # third-party outage must not make an asado undeletable).
     delete_photo_files(public_ids)
     return redirect(url_for("index", success="Asado eliminado."))
@@ -2246,7 +2246,7 @@ def delete_asado(asado_id):
 # ---------------------------------------------------------------------
 def delete_photo_files(public_ids):
     """Deletes photo FILES on Cloudinary, best effort: every failure is
-    left for cleanup_fotos.py, nothing here raises. Called only after the
+    left for manage.py cleanup-fotos, nothing here raises. Called only after the
     database change is committed, so the app never shows a photo row
     whose file it already deleted."""
     config = fotos.load_config()

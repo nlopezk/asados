@@ -17,8 +17,9 @@
 #   * real data (*.db, Base Histórica*.csv) and secrets (secret_key.txt,
 #     export_token.txt) sitting one `git add .` away from a PUBLIC repo
 #     - it happened twice with the historical CSV.
-#   * a migration script added to the repo but missing from the README's
-#     every-deploy list, so it would never be run on the live server.
+#   * a broken migrations/ folder (a duplicated or skipped number), or a
+#     deploy guide that no longer says `manage.py migrate`, so a new
+#     migration would never be run on the live server.
 # =====================================================================
 
 import re
@@ -118,38 +119,40 @@ def main():
         if len(file_versions) > 1:
             warnings.append(f"the files disagree with each other already: {found}")
 
-    # --- 4. migrations listed for the deploy ----------------------------
-    print("4. Migrations in the every-deploy list")
-    scripts = sorted(p.name for p in REPO_ROOT.glob("migrate_*.py"))
+    # --- 4. migrations: numbered files, one deploy command -------------
+    # Since the Dec 2026 reorganisation there is no list of migrations to
+    # keep in sync: `python3 manage.py migrate` runs every
+    # migrations/mNNN_*.py, oldest first. What can still go wrong is the
+    # NUMBERING (two branches both adding "m008", or a gap) and a deploy
+    # guide that forgot the command.
+    print("4. Migrations (migrations/mNNN_*.py, run by `manage.py migrate`)")
+    numbered = sorted(p.name for p in (REPO_ROOT / "migrations").glob("m[0-9][0-9][0-9]_*.py"))
+    numbers = [int(n[1:4]) for n in numbered]
+    print(f"   in repo: {', '.join(numbered)}")
+    if len(set(numbers)) != len(numbers):
+        problems.append(f"two migrations share a number: {numbered} - renumber the newer one")
+    if sorted(set(numbers)) != list(range(1, len(set(numbers)) + 1)):
+        problems.append(f"migration numbers aren't 1..N without gaps: {numbers}")
+    leftovers = sorted(p.name for p in REPO_ROOT.glob("migrate_*.py"))
+    if leftovers:
+        problems.append(f"old-style migration script(s) in the repo root: {leftovers} - "
+                        "move into migrations/ as the next mNNN_ file")
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     deploy = readme.split("## Deploying an update", 1)[-1].split("### Why the order matters", 1)[0]
-    listed = re.findall(r"python3? (migrate_\w+\.py)", deploy)
-    print(f"   in repo: {', '.join(scripts)}")
-    print(f"   README deploy step 3 (in order): {', '.join(listed)}")
-    for s in scripts:
-        if s not in listed:
-            problems.append(f"{s} is NOT in README's deploy step 3 - the live server would never run it")
-    # WORKFLOW.md (the user's own checklist) repeats the deploy list in
-    # section 7.2 - and README's local-setup step 5 repeats it too. Both
-    # are copies a person actually follows, so a missing script there is
-    # as bad as one missing from the deploy list itself.
+    if "manage.py migrate" not in deploy:
+        problems.append("README's 'Deploying an update' doesn't say `python3 manage.py migrate`")
     workflow = REPO_ROOT / "WORKFLOW.md"
     if workflow.exists():
-        text = workflow.read_text(encoding="utf-8")
-        section = text.split("### 7.2", 1)[-1].split("### 7.3", 1)[0]
-        in_workflow = re.findall(r"python3? (migrate_\w+\.py)", section)
-        if in_workflow != listed:
-            problems.append(f"WORKFLOW.md section 7.2 lists {in_workflow}, README deploy lists {listed} - make them match")
-    setup = readme.split("Run every migration", 1)[-1].split("```", 2)[1] if "Run every migration" in readme else ""
-    in_setup = re.findall(r"python3? (migrate_\w+\.py)", setup)
-    if in_setup and in_setup != listed:
-        problems.append(f"README local-setup step 5 lists {in_setup}, README deploy lists {listed} - make them match")
+        section = workflow.read_text(encoding="utf-8").split("### 7.2", 1)[-1].split("### 7.3", 1)[0]
+        if "manage.py migrate" not in section:
+            problems.append("WORKFLOW.md section 7.2 doesn't say `python3 manage.py migrate`")
     since = found["newest git tag"]
     if since:
-        new = [l for l in git("diff", "--name-status", f"v{since}", "--").splitlines() if re.search(r"migrate_\w+\.py$", l)]
-        new += [f"?? {l[3:]}" for l in status if re.search(r"migrate_\w+\.py$", l)]
+        pattern = r"migrations/(m\d{3}_\w+|engine|__init__)\.py$"
+        new = [l for l in git("diff", "--name-status", f"v{since}", "--").splitlines() if re.search(pattern, l)]
+        new += [f"?? {l[3:]}" for l in status if re.search(pattern, l)]
         if new:
-            print(f"   NEW/CHANGED since v{since}: {new}  <- the deploy MUST run these before Reload")
+            print(f"   NEW/CHANGED since v{since}: {new}  <- the deploy MUST run `manage.py migrate` before Reload")
 
     # --- summary --------------------------------------------------------
     print()

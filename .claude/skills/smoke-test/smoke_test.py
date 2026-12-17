@@ -28,7 +28,7 @@
 #      a test can do this) - belt and braces, in case a path ever stops
 #      being relative.
 #   3. --real-copy never opens your real files for writing: it copies
-#      them with SQLite's own backup API (same reason as backup_db.py -
+#      them with SQLite's own backup API (same reason as brasa/backup_db.py -
 #      a consistent snapshot, not a raw file copy) into the temp folder
 #      and only ever runs GET requests against the copy.
 #   4. At the very end it fingerprints (size + SHA-256) every real
@@ -153,15 +153,15 @@ def build_throwaway_site():
     Uses the project's OWN creation code (manage_groups.create and
     accounts.create_member_account) rather than hand-written INSERTs,
     so this also exercises the real "new group" path."""
-    import manage_groups
-    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from brasa.commands import groups as manage_groups
+    from brasa.accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
     quiet = io.StringIO()  # manage_groups prints friendly messages; keep the report readable
     with contextlib.redirect_stdout(quiet):
         rc_a = manage_groups.create("grupo-a", "Grupo A", "admin_a", "pw-a", "Admin A")
         rc_b = manage_groups.create("grupo-b", "Grupo B", "admin_b", "pw-b", "Admin B")
-    check("manage_groups.py create works for two fresh groups", rc_a == 0 and rc_b == 0, quiet.getvalue())
+    check("manage.py create-group works for two fresh groups", rc_a == 0 and rc_b == 0, quiet.getvalue())
 
     accounts_db = connect_existing("accounts.db")
     group_a = find_group_by_slug(accounts_db, "grupo-a")
@@ -211,9 +211,9 @@ def settings_as_config():
     app.py is currently pointed at (the temp one; see import_app()).
     """
     import types
-    import ajustes
-    import config
-    from accounts import connect_existing
+    from brasa import ajustes
+    from brasa import config
+    from brasa.accounts import connect_existing
     conn = connect_existing(sys.modules["app"].ACCOUNTS_DATABASE)
     try:
         puntos = ajustes.cargar_puntos(conn)
@@ -289,7 +289,7 @@ def wrapped_today(iso_date):
     app keeps the real date. Works across threads, so it also covers the
     --browser server."""
     import datetime as dt
-    import wrapped
+    from brasa import wrapped
     original = wrapped.effective_today
     fixed = dt.date.fromisoformat(iso_date)
     wrapped.effective_today = lambda environ=None: (fixed, False)
@@ -517,7 +517,7 @@ def run_functional(app_module, tmp, ids):
 
     resp = admin.post(f"/asado/{asado_id}/delete", data={"csrf_token": csrf(admin)})
     check("admin can delete it (and its child rows don't cause a 500)", resp.status_code == 302, f"got {resp.status_code}")
-    import asado_record
+    from brasa import asado_record
     for table in ("asados",) + asado_record.CHILD_TABLES:
         n = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
         check(f"{table} is empty after the delete", n == 0, f"{n} row(s) left")
@@ -533,8 +533,8 @@ def run_record_module(app_module, tmp, ids):
     same calls the routes and the seed script make."""
     import sqlite3
     config = settings_as_config()
-    import asado_record as ar
-    from accounts import connect_existing
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing
 
     section("10. asado_record module (no HTTP)")
 
@@ -542,7 +542,7 @@ def run_record_module(app_module, tmp, ids):
     # asados that isn't listed would make delete() hit a foreign-key
     # error (a 500 for the admin) - this catches it at test time.
     ref = sqlite3.connect(":memory:")
-    ref.executescript((REPO_ROOT / "schema.sql").read_text(encoding="utf-8"))
+    ref.executescript((REPO_ROOT / "db" / "schema.sql").read_text(encoding="utf-8"))
     children = set()
     for (t,) in ref.execute("SELECT name FROM sqlite_master WHERE type='table'"):
         for fk in ref.execute(f"PRAGMA foreign_key_list({t})"):
@@ -634,7 +634,7 @@ def run_record_module(app_module, tmp, ids):
           resp.status_code == 302 and "error=" in resp.headers.get("Location", ""), f"got {resp.status_code}")
 
     # The seed script saves through the module: real child rows + log.
-    import seed_random_asados
+    from brasa.commands import seed as seed_random_asados
     quiet = io.StringIO()
     with contextlib.redirect_stdout(quiet):
         seed_random_asados.seed_random_asados("grupo-b", 5)
@@ -642,7 +642,7 @@ def run_record_module(app_module, tmp, ids):
     n_asados = gb.execute("SELECT COUNT(*) FROM asados").fetchone()[0]
     n_logs = gb.execute("SELECT COUNT(*) FROM activity_log WHERE action = 'create'").fetchone()[0]
     gb.close()
-    check("seed_random_asados.py saves through asado_record (5 asados, 5 log entries)",
+    check("manage.py seed saves through asado_record (5 asados, 5 log entries)",
           n_asados == 5 and n_logs == 5, f"{n_asados} asados, {n_logs} log entries; output: {quiet.getvalue()[:200]}")
 
 
@@ -657,8 +657,8 @@ def run_planned(app_module, tmp, ids):
     (what every page shows, and confirming), then the migration."""
     import datetime as dt
     config = settings_as_config()
-    import asado_record as ar
-    from accounts import connect_existing
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing
 
     section("11. planned vs confirmed asados (issue #17)")
     today = ar.today()
@@ -832,9 +832,9 @@ def run_planned(app_module, tmp, ids):
     gdb.close()
 
     # --- the migration, on a database shaped like before this feature ---
-    section("12. migrate_add_asado_status.py")
-    import migrate_add_asado_status as mig
-    schema = (REPO_ROOT / "schema.sql").read_text(encoding="utf-8")
+    section("12. migration 004 (asados.status)")
+    from migrations import m004_add_asado_status as mig
+    schema = (REPO_ROOT / "db" / "schema.sql").read_text(encoding="utf-8")
     old_schema = re.sub(r",\s*--[^\n]*\n(\s*--[^\n]*\n)*\s*status TEXT NOT NULL[^\n]*\n", "\n", schema, count=1)
     check("built an old-shaped schema (no status column) for the test", "status TEXT" not in old_schema)
     path = os.path.join(tmp, "old_shape.db")
@@ -880,8 +880,8 @@ def run_calendar(app_module, tmp, ids):
     each other along."""
     import datetime as dt
     config = settings_as_config()
-    import asado_record as ar
-    from accounts import connect_existing
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing
 
     section("13. calendar on the home page (issue #5)")
     today = ar.today()
@@ -1023,8 +1023,8 @@ def run_calendar(app_module, tmp, ids):
 # ---------------------------------------------------------------------
 def run_fotos(app_module, tmp, ids):
     config = settings_as_config()
-    import fotos
-    import asado_record as ar
+    from brasa import fotos
+    from brasa import asado_record as ar
     section("14. photos (issue #28)")
     flask_app = app_module.app
 
@@ -1220,9 +1220,9 @@ def build_wrapped_group(tmp):
     name, and one who never came to anything. Four confirmed asados in
     2025, one saved place, one unsaved address, one photo."""
     config = settings_as_config()   # the weights live in accounts.db since 3.3.0
-    import manage_groups
-    import asado_record as ar
-    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from brasa.commands import groups as manage_groups
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
     with contextlib.redirect_stdout(io.StringIO()):
@@ -1274,8 +1274,8 @@ def run_wrapped(app_module, tmp, ids):
     import datetime as dt
     import json as _json
     import flask
-    import wrapped
-    from accounts import connect_existing, group_db_path
+    from brasa import wrapped
+    from brasa.accounts import connect_existing, group_db_path
 
     section("17. Brasa Wrapped (issue #39)")
     D = dt.date
@@ -1388,7 +1388,7 @@ def run_wrapped(app_module, tmp, ids):
 
     # A PLANNED asado in the period changes nothing.
     before = _json.dumps(dw, sort_keys=True, default=str)
-    import asado_record as ar
+    from brasa import asado_record as ar
     config = settings_as_config()
     planned = ar.create(db, ar.AsadoInput(
         date="2025-12-20", nombre="Plan Gigante", tipos_carne=[config.CATEGORIAS_CON_DESPIECE[0]],
@@ -1621,7 +1621,7 @@ def run_calculadora(app_module, tmp, ids):
     calculadora-de-asado.md), the query string that must never crash or
     echo what it's given, and the page itself. Tested at the module's
     interface first, like asado_record in section 10."""
-    import calculadora as calc
+    from brasa import calculadora as calc
     from werkzeug.datastructures import MultiDict
 
     section("15. calculadora de asado")
@@ -1763,12 +1763,12 @@ def run_backoffice(app_module, tmp, ids):
     weight, retiring and adding options, that a change reaches the next
     save but never a stored point, the change log, and the migration
     that moved the weights out of config.py."""
-    import config
-    import ajustes
-    import asado_record as ar
-    import manage_groups
-    import migrate_add_backoffice as mig
-    from accounts import connect_existing
+    from brasa import config
+    from brasa import ajustes
+    from brasa import asado_record as ar
+    from brasa.commands import groups as manage_groups
+    from migrations import m006_add_backoffice as mig
+    from brasa.accounts import connect_existing
 
     flask_app = app_module.app
     section("16. backoffice")
@@ -1805,9 +1805,9 @@ def run_backoffice(app_module, tmp, ids):
         rc_word = manage_groups.set_staff("admin_a", "maybe")
         rc_dev = manage_groups.create_staff("dev", "pw-dev")
         rc_dup = manage_groups.create_staff("admin_a", "x")
-    check("manage_groups.py staff <user> on works", rc_on == 0, quiet.getvalue())
+    check("manage.py staff <user> on works", rc_on == 0, quiet.getvalue())
     check("... and refuses an unknown login, or a word other than on/off", rc_bad == 1 and rc_word == 1)
-    check("manage_groups.py staff-create makes a groupless staff login, refuses a taken name", rc_dev == 0 and rc_dup == 1)
+    check("manage.py create-staff makes a groupless staff login, refuses a taken name", rc_dev == 0 and rc_dup == 1)
 
     resp = admin.get("/backoffice/")
     check("staff: /backoffice/ -> Puntos", resp.status_code == 302 and resp.headers["Location"].endswith("/backoffice/puntos"))
@@ -2013,7 +2013,7 @@ def run_backoffice(app_module, tmp, ids):
     check("... existing logins get is_staff = 0", staff_col == 0)
     check("... and it refuses a GROUP file (it's an accounts.db migration)", rc_group == 1)
     compare = sqlite3.connect(":memory:")
-    compare.executescript((REPO_ROOT / "accounts_schema.sql").read_text(encoding="utf-8"))
+    compare.executescript((REPO_ROOT / "db" / "accounts_schema.sql").read_text(encoding="utf-8"))
     fresh_cols = {t: [c[1] for c in compare.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
     conn = sqlite3.connect(old)
     migr_cols = {t: [c[1] for c in conn.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
@@ -2029,10 +2029,10 @@ def run_backoffice_perfil(app_module, tmp, ids):
     every profile visit). Runs AFTER run_profile, on its group "grupo-p",
     where Ana has 11,4 points (level 2) and is the only one with 10
     asados."""
-    import ajustes_perfil
-    import manage_groups
-    import migrate_add_perfil_ajustes as mig
-    from accounts import connect_existing
+    from brasa import ajustes_perfil
+    from brasa.commands import groups as manage_groups
+    from migrations import m007_add_perfil_ajustes as mig
+    from brasa.accounts import connect_existing
 
     section("20b. backoffice: levels and badges")
     flask_app = app_module.app
@@ -2212,7 +2212,7 @@ def run_backoffice_perfil(app_module, tmp, ids):
     counts = (conn.execute("SELECT COUNT(*) FROM niveles").fetchone()[0],
               conn.execute("SELECT COUNT(*) FROM insignias").fetchone()[0])
     conn.close()
-    check("migrate_add_perfil_ajustes.py creates and seeds both tables (5 levels, 12 badges)",
+    check("m007_add_perfil_ajustes.py creates and seeds both tables (5 levels, 12 badges)",
           counts == (5, 12) and "Migration OK" in out1.getvalue(), out1.getvalue()[-300:])
     check("run again: changes nothing", "ALREADY" in out2.getvalue() and counts == (5, 12), out2.getvalue()[-300:])
 
@@ -2227,23 +2227,23 @@ def run_profile(app_module, tmp, ids):
     404 across groups). Built on its OWN throwaway group, "grupo-p", with
     a story whose every number is known in advance."""
     import datetime as dt
-    import config
+    from brasa import config
     w = settings_as_config()   # the weights live in accounts.db since 3.3.0
-    import badges
-    import profiles
-    import asado_record as ar
-    import manage_groups
-    from accounts import connect_existing, create_member_account, find_group_by_slug
+    from brasa import badges
+    from brasa import profiles
+    from brasa import asado_record as ar
+    from brasa.commands import groups as manage_groups
+    from brasa.accounts import connect_existing, create_member_account, find_group_by_slug
     from werkzeug.security import generate_password_hash
 
-    import ajustes_perfil
+    from brasa import ajustes_perfil
 
     section("20. profile (issue #34)")
 
     # Levels and badges live in accounts.db since the backoffice's Perfil
     # section (Dec 2026), like the weights: read them from the THROWAWAY
-    # site's accounts.db, seeded by manage_groups.py with the starting
-    # values (migrate_add_perfil_ajustes.py).
+    # site's accounts.db, seeded by `manage.py create-group` with the starting
+    # values (m007_add_perfil_ajustes.py).
     settings_db = connect_existing(sys.modules["app"].ACCOUNTS_DATABASE)
     LEVELS = profiles.levels_from(ajustes_perfil.cargar_niveles(settings_db))
     BADGES = badges.badges_from(ajustes_perfil.cargar_insignias(settings_db, incluir_retiradas=False))
@@ -2262,7 +2262,7 @@ def run_profile(app_module, tmp, ids):
     top = level_for(1000)
     check("past the last threshold: last level, full bar, nothing missing",
           top["number"] == LEVELS[-1][0] and top["progress"] == 1.0 and top["missing"] == 0)
-    check("points are shown with one decimal and a comma (11,4)", __import__("formatting").points(11.4) == "11,4")
+    check("points are shown with one decimal and a comma (11,4)", __import__("brasa.formatting", fromlist=["points"]).points(11.4) == "11,4")
     check("29 February + 1 year -> 28 February", badges.add_years(dt.date(2024, 2, 29), 1) == dt.date(2025, 2, 28))
     # A timestamp is the CHILE date of that moment, not the server's
     # (UTC on PythonAnywhere): 02:00 UTC on 1 January is still 31
@@ -2621,35 +2621,19 @@ def run_real_copy(app_module, tmp):
     for g_row in groups:
         snapshot(REPO_ROOT / "groups" / f"{g_row['slug']}.db", real / "groups" / f"{g_row['slug']}.db")
 
-    # Run every deploy migration on the COPIES first, as a deploy does
-    # (README, "Deploying an update", step 3 - read from there so this
-    # list can't go stale). Without this, a branch that adds a column
-    # would test new code against old-shaped copies and fail on "no such
-    # column" even though the deploy would be fine. migrate_to_groups.py
-    # is skipped: it converts a pre-v2.0 asados.db, not a group file.
-    # The local REAL files are untouched either way (the fingerprint
-    # check at the end proves it); migrate them yourself when ready.
-    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    deploy = readme.split("## Deploying an update", 1)[-1].split("### Why the order matters", 1)[0]
-    import importlib
-    for script in re.findall(r"python3? (migrate_\w+)\.py", deploy):
-        if script == "migrate_to_groups":
-            continue
-        module = importlib.import_module(script)
-        if getattr(module, "TARGET", None) == "accounts":
-            # A migration of accounts.db itself (the backoffice's, Dec
-            # 2026, was the first) runs once, on the accounts copy.
-            quiet = io.StringIO()
-            with contextlib.redirect_stdout(quiet):
-                rc = module.main(str(real / "accounts.db"))
-            check(f"[accounts.db] {script}.py on the copy -> OK", rc == 0, quiet.getvalue()[-300:])
-            continue
-        for g_row in groups:
-            copy = str(real / "groups" / f"{g_row['slug']}.db")
-            quiet = io.StringIO()
-            with contextlib.redirect_stdout(quiet):
-                rc = module.main(copy)
-            check(f"[{g_row['slug']}] {script}.py on the copy -> OK", rc == 0, quiet.getvalue()[-300:])
+    # Run every migration on the COPIES first, exactly as a deploy does
+    # (`python manage.py migrate` = migrations.run_all()). Without this,
+    # a branch that adds a column would test new code against
+    # old-shaped copies and fail on "no such column" even though the
+    # deploy would be fine. The local REAL files are untouched either
+    # way (the fingerprint check at the end proves it); migrate them
+    # yourself when ready.
+    import migrations
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc = migrations.run_all(accounts_path=str(real / "accounts.db"),
+                                group_paths=[str(real / "groups" / f"{g['slug']}.db") for g in groups])
+    check("every migration on the copies (accounts.db + every group) -> OK", rc == 0, quiet.getvalue()[-400:])
 
     app_module.ACCOUNTS_DATABASE = str(real / "accounts.db")
     app_module.GROUPS_DIR = str(real / "groups")
@@ -2904,7 +2888,7 @@ def run_browser(app_module, tmp):
             # are answered here, never sent. The test photo is 3000x2000
             # with a GPS location planted in its EXIF; what "arrives at
             # Cloudinary" must be <= 2000px and carry no GPS.
-            import fotos
+            from brasa import fotos
             from PIL import Image
             secret = "smoke-browser-secret"
             cfg_path = os.path.join(tmp, "cloudinary-browser.txt")
@@ -2997,9 +2981,9 @@ def run_kpis(app_module, tmp, ids):
     ignore the table's Año/Semestre filters."""
     import datetime as dt
     config = settings_as_config()   # the weights live in accounts.db since 3.3.0
-    import manage_groups
-    import asado_record as ar
-    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from brasa.commands import groups as manage_groups
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
     section("18. Resumen headline tiles (issue #1)")
@@ -3121,9 +3105,9 @@ def run_ranking(app_module, tmp, ids):
     checks compare against numbers decided here."""
     import datetime as dt
     config = settings_as_config()   # the weights live in accounts.db since 3.3.0
-    import manage_groups
-    import asado_record as ar
-    from accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
+    from brasa.commands import groups as manage_groups
+    from brasa import asado_record as ar
+    from brasa.accounts import connect_existing, create_member_account, find_group_by_slug, group_db_path
     from werkzeug.security import generate_password_hash
 
     section("19. Resumen ranking (issues #25, #14)")
@@ -3164,7 +3148,7 @@ def run_ranking(app_module, tmp, ids):
     p, q = points(ana, asador), points(diego, comensal)
     check("(setup) a Comensal earns less than an Asador", q < p, (p, q))
 
-    from standings import Period, ALL_TIME
+    from brasa.standings import Period, ALL_TIME
     r = app_module.build_ranking(db, ALL_TIME)
     names = [e["name"] for e in r["entries"]]
     check("order: points, then name on a tie (Ana, Beto, Diego, Caro)", names == ["Ana", "Beto", "Diego", "Caro"], names)
@@ -3233,9 +3217,9 @@ def run_standings(app_module, tmp, ids):
     A tiny in-memory group whose answers are obvious by eye, then every
     page that shows standings is checked to agree with it."""
     import datetime as dt
-    import standings
-    import profiles
-    from standings import Period, ALL_TIME
+    from brasa import standings
+    from brasa import profiles
+    from brasa.standings import Period, ALL_TIME
 
     section("19b. standings: one rule for every page (issue #14)")
 
@@ -3301,7 +3285,7 @@ def run_standings(app_module, tmp, ids):
     stats = profiles.group_stats(mem, dt.date(2026, 12, 17))
     check("the profile's Posición equals the ranking's place for everyone",
           all(profiles.position(stats, e["user_id"]) == e["rank"] for e in ranking))
-    import wrapped
+    from brasa import wrapped
     w = wrapped.ranking([dict(r) for r in standings.load(mem, Period(start=dt.date(2026, 1, 1), end=dt.date(2026, 12, 31)))])
     check("the Wrapped ranks a period the same way", [(e["user_id"], e["rank"]) for e in w] == [(e["user_id"], e["rank"]) for e in ranking])
     mem.close()
@@ -3312,7 +3296,7 @@ def run_formatting(app_module, tmp, ids):
     written for the group (it replaced seven month tables and two
     fmt_num copies)."""
     import datetime as dt
-    import formatting as f
+    from brasa import formatting as f
 
     section("19c. formatting: Spanish months, decimal commas")
     d = dt.date(2026, 3, 14)
@@ -3329,6 +3313,115 @@ def run_formatting(app_module, tmp, ids):
     check("points(): always one decimal (11,4; 0,0)", (f.points(11.4), f.points(None), f.points(3)) == ("11,4", "0,0", "3,0"))
     check("initials(): first letters of two words", (f.initials("Don Nicola"), f.initials("checo"), f.initials("")) == ("DN", "C", "?"))
     check("a title capitalises with .capitalize() (Marzo)", f.month_name(3).capitalize() == "Marzo")
+
+
+def run_migrations(app_module, tmp, ids):
+    """The migration runner (migrations/__init__.py) and manage.py, the
+    one command a deploy types. Works on COPIES of this run's test
+    groups, shaped like old databases by undoing a migration by hand."""
+    import shutil
+    import migrations
+    import manage
+    from migrations.engine import count_all_tables, index_exists, table_exists
+    from brasa.accounts import ACCOUNTS_DATABASE, group_db_path
+
+    section("21. migrations: one runner, one command (manage.py)")
+    found = migrations.discover()
+    numbers = [n for n, _ in found]
+    check("migrations are numbered 1..N with no gap or repeat", numbers == list(range(1, len(numbers) + 1)), numbers)
+    check("every migration says what it is, where it runs, and has main()",
+          all(m.NAME and m.TARGET in ("groups", "accounts") and callable(m.main) for _, m in found))
+    check("find() by number and by name", migrations.find("5") is migrations.find("005") is migrations.find("add_fotos"))
+
+    # An old-shaped copy: no photo table, no unique index on place names.
+    old = str(Path(tmp, "old-shape.db"))
+    shutil.copy(group_db_path("grupo-a"), old)
+    db = sqlite3.connect(old)
+    db.executescript("""DROP INDEX IF EXISTS idx_asado_fotos_asado_id;
+                        DROP INDEX IF EXISTS idx_asado_fotos_added_by;
+                        DROP TABLE asado_fotos;
+                        DROP INDEX IF EXISTS idx_locations_name_unique;""")
+    db.commit()
+    rows_before = count_all_tables(db)
+    db.close()
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc = migrations.run_all(accounts_path=ACCOUNTS_DATABASE, group_paths=[old])
+    db = sqlite3.connect(old)
+    rebuilt = table_exists(db, "asado_fotos") and index_exists(db, "idx_asado_fotos_asado_id")
+    rows_after = {t: n for t, n in count_all_tables(db).items() if t in rows_before}
+    db.close()
+    check("run_all() brings an old-shaped copy up to date (photos table, its indexes)", rc == 0 and rebuilt, quiet.getvalue()[-400:])
+    check("... without changing a single row count", rows_before == rows_after)
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc2 = migrations.run_all(accounts_path=ACCOUNTS_DATABASE, group_paths=[old])
+    check("a second run changes nothing and says so", rc2 == 0 and "ALREADY present" in quiet.getvalue()
+          and "CREATED" not in quiet.getvalue())
+
+    # A run STOPS at the first failure: duplicate place names make 003
+    # refuse, so 005 (photos) must not run after it.
+    stop = str(Path(tmp, "stop.db"))
+    shutil.copy(group_db_path("grupo-a"), stop)
+    db = sqlite3.connect(stop)
+    # Rebuild locations WITHOUT its UNIQUE name (the shape groups created
+    # between 2.0 and 2.0.1 had - a column constraint can't be dropped,
+    # only rebuilt), then drop the photos table 005 would create.
+    db.executescript("""DROP INDEX IF EXISTS idx_asado_fotos_asado_id;
+                        DROP INDEX IF EXISTS idx_asado_fotos_added_by;
+                        DROP TABLE asado_fotos;
+                        CREATE TABLE locations_old_shape (
+                            id INTEGER PRIMARY KEY AUTOINCREMENT,
+                            name TEXT NOT NULL, address TEXT NOT NULL,
+                            latitude REAL NOT NULL, longitude REAL NOT NULL,
+                            created_by INTEGER, created_at TEXT NOT NULL,
+                            FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL);
+                        INSERT INTO locations_old_shape SELECT id, name, address, latitude, longitude, created_by, created_at FROM locations;
+                        DROP TABLE locations;
+                        ALTER TABLE locations_old_shape RENAME TO locations;
+                        CREATE INDEX idx_locations_created_by ON locations (created_by);""")
+    db.execute("INSERT INTO locations (name, address, latitude, longitude, created_at) VALUES ('Dup', 'a', 1, 1, '2026-01-01')")
+    db.execute("INSERT INTO locations (name, address, latitude, longitude, created_at) VALUES ('Dup', 'b', 2, 2, '2026-01-01')")
+    db.commit()
+    db.close()
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc3 = migrations.run_all(accounts_path=ACCOUNTS_DATABASE, group_paths=[stop])
+    db = sqlite3.connect(stop)
+    photos_after = table_exists(db, "asado_fotos")
+    db.close()
+    check("duplicate place names: 003 refuses, the run STOPS (005 never ran)",
+          rc3 == 1 and "'Dup' x2" in quiet.getvalue() and "STOPPED at migration 003" in quiet.getvalue()
+          and not photos_after, quiet.getvalue()[-300:])
+
+    # --- manage.py: the command line itself ---
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        listed = manage.main(["migrate", "--list"])
+    check("`manage.py migrate --list` lists every migration in order",
+          listed == 0 and quiet.getvalue().count("\n") == len(found) and quiet.getvalue().startswith("001"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        unknown = manage.main(["migrate", "--only", "999"])
+        paths_alone = manage.main(["migrate", old])
+        one = manage.main(["migrate", "--only", "5", old])
+    check("`--only 999` is an error; paths without --only are refused; --only 5 on a copy works",
+          (unknown, paths_alone, one) == (1, 1, 0))
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        try:
+            manage.main(["create-user", "grupo-a", "x", "y", "Z", "superadmin"])
+            bad_role = None
+        except SystemExit as e:
+            bad_role = e.code
+    check("manage.py rejects a role that isn't normal/admin before touching anything", bad_role == 2)
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        made = manage.main(["create-user", "grupo-a", "cli_user", "pw-cli", "Desde Terminal"])
+    check("`manage.py create-user` adds a login to a group", made == 0, quiet.getvalue())
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        listed_groups = manage.main(["groups"])
+    check("`manage.py groups` lists the groups and the staff",
+          listed_groups == 0 and "grupo-a" in quiet.getvalue() and "Staff" in quiet.getvalue())
 
 
 def main():
@@ -3365,6 +3458,7 @@ def main():
         run_ranking(app_module, tmp, ids)
         run_standings(app_module, tmp, ids)
         run_formatting(app_module, tmp, ids)
+        run_migrations(app_module, tmp, ids)
         run_profile(app_module, tmp, ids)
         run_backoffice_perfil(app_module, tmp, ids)
         if args.browser:

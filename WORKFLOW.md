@@ -269,7 +269,7 @@ After the fix, run `/mattpocock-skills:retro` in the same session (3.4).
 
 | Where | Command | Use it when |
 |---|---|---|
-| **PowerShell** | `python .claude/skills/new-migration/compare_schema.py` | "Do my real databases still match `schema.sql`?" Read-only and safe any time. This is what found the missing UNIQUE rule in 2.0.1. |
+| **PowerShell** | `python .claude/skills/new-migration/compare_schema.py` | "Do my real databases still match `db/schema.sql`?" Read-only and safe any time. This is what found the missing UNIQUE rule in 2.0.1. |
 | **Claude** | `/new-migration <what to change>` | Actually **changing** the database shape (section 5). Never change it any other way. |
 | **Claude** | `/mattpocock-skills:domain-modeling` | When the problem is the **words**: e.g. "account", "member" and "user" mean three different things in this app. It writes the agreed meanings to `GLOSSARY.md`. |
 
@@ -324,16 +324,17 @@ New table, new column, new index, or a new rule like "must be unique":
 /new-migration <what you want, e.g. "add a photos table for asado pictures">
 ```
 
-Claude writes `schema.sql` (for new groups) **and** a `migrate_*.py`
-script (for existing groups), tests it on copies, and adds it to the
-deploy list. Your part:
+Claude writes `db/schema.sql` (for new groups) **and** a numbered file
+in `migrations/` (e.g. `m008_add_fotos.py`, for existing databases) and
+tests it on copies. There is no list to add it to: `manage.py migrate`
+finds it by its number. Your part:
 
 - **Say yes or no** when it asks to run the migration on your local
   real data.
 - **On release day**, the migration runs on the server as part of
   [7.2](#72-your-part-on-pythonanywhere).
 
-To check that the databases still match `schema.sql` (they should
+To check that the databases still match `db/schema.sql` (they should
 report "identical"), run in **PowerShell**:
 ```powershell
 python .claude/skills/new-migration/compare_schema.py
@@ -403,23 +404,19 @@ a `main` that's behind GitHub.
 **PythonAnywhere** (Bash console):
 ```bash
 cd ~/asados
-python3 backup_db.py                       # 1. your own backup first
-git pull                                   # 2. new code arrives (the site keeps running the OLD code)
-python3 migrate_add_cortes.py              # 3. EVERY migration, every time, in this order
-python3 migrate_fix_schema_drift.py
-python3 migrate_to_groups.py
-python3 migrate_locations_unique_name.py
-python3 migrate_add_asado_status.py
-python3 migrate_add_fotos.py
-python3 migrate_add_backoffice.py
-python3 migrate_add_perfil_ajustes.py
+python3 manage.py backup        # 1. your own backup first
+git pull                        # 2. new code arrives (the site keeps running the OLD code)
+python3 manage.py migrate       # 3. EVERY migration, every database, oldest first
 ```
-(If Claude's printed list has more migrations than this, use Claude's
-list: it's read from README, which is always current.)
+**Only the first time after the Dec 2026 reorganisation** (the release
+that added `manage.py`): the server doesn't have `manage.py` before the
+pull, so that day step 1 is `python3 backup_db.py`. Steps 2 and 3 as
+written. After that, always the block above.
 
-**Read the migrations' output.** Every group must end with
-`Migration OK`, or say it was already done. **If anything says FAILED
-or STOPPED: don't Reload.** Read [9.1](#91-a-migration-says-failed-or-stopped).
+**Read the migrate output.** Every database must end with
+`Migration OK` or say everything was ALREADY present, and the last line
+must be `All N migrations OK on every database.` **If it says FAILED or
+STOPPED: don't Reload.** Read [9.1](#91-a-migration-says-failed-or-stopped).
 
 **Then:** *Web* tab → green **Reload** button. That's the moment the new
 version goes live.
@@ -460,7 +457,7 @@ Backups are kept 14 days, in `backups/<group>/`. For an extra one
 before something risky, run in **PowerShell** (or **PythonAnywhere**
 with `python3`):
 ```powershell
-python backup_db.py
+python manage.py backup
 ```
 These backups sit on the same disk as the data, so they don't protect
 against losing the whole server (that's issue #2).
@@ -470,7 +467,7 @@ against losing the whole server (that's issue #2).
 The group's admin does it on the site: **Configuración → Crear Nuevo
 Usuario**. Or from a terminal, in **PythonAnywhere**:
 ```bash
-python3 create_user.py parrilla-y-alma <username> <password> "<Display Name>" normal
+python3 manage.py create-user parrilla-y-alma <username> <password> "<Display Name>" normal
 ```
 (`admin` instead of `normal` for an admin. Usernames are unique across the whole site.)
 
@@ -479,18 +476,18 @@ python3 create_user.py parrilla-y-alma <username> <password> "<Display Name>" no
 **PythonAnywhere** (no Reload needed):
 ```bash
 cd ~/asados
-python3 manage_groups.py create <slug> "<Group Name>" <admin_username> <admin_password> "<Admin Display Name>"
-#   e.g.  python3 manage_groups.py create los-del-sur "Los del Sur" pedro "a-real-password" "Don Pedro"
-python3 manage_groups.py list      # all groups, member counts, export tokens
+python3 manage.py create-group <slug> "<Group Name>" <admin_username> <admin_password> "<Admin Display Name>"
+#   e.g.  python3 manage.py create-group los-del-sur "Los del Sur" pedro "a-real-password" "Don Pedro"
+python3 manage.py groups          # all groups, member counts, export tokens
 ```
 The slug is the group's permanent short id: lowercase letters, digits
 and single hyphens. It can never change; the display name can
-(`python3 manage_groups.py rename <slug> "<New Name>"`).
+(`python3 manage.py rename-group <slug> "<New Name>"`).
 
 ### 8.5 The Google Sheets / Looker Studio link
 
 Each group has its own export token. Find it in **PythonAnywhere** with
-`python3 manage_groups.py list`, then put this formula in a Sheet cell:
+`python3 manage.py groups`, then put this formula in a Sheet cell:
 ```
 =IMPORTDATA("https://asados.pythonanywhere.com/export/base-asados.csv?token=PASTE_TOKEN_HERE")
 ```
@@ -524,8 +521,8 @@ it, photos are simply switched off (no buttons, nothing breaks).
 **Leftover photos** (from an asado deleted while Cloudinary was down, or
 photos chosen on a form that was never saved): in **PythonAnywhere**,
 ```
-python3 cleanup_fotos.py             # lists them, changes nothing
-python3 cleanup_fotos.py --delete    # lists, asks, then deletes
+python3 manage.py cleanup-fotos             # lists them, changes nothing
+python3 manage.py cleanup-fotos --delete    # lists, asks, then deletes
 ```
 It ignores anything uploaded in the last 24 hours (someone may be
 filling in a form right now).
@@ -559,11 +556,11 @@ still in `config.py`, and only Claude/you change it in code.
 **Once, to let yourself in** (on **PythonAnywhere**, for the live site;
 the same command in **PowerShell** with `python` for your PC):
 ```bash
-python3 manage_groups.py staff nlopezk on
+python3 manage.py staff nlopezk on
 ```
 Then on the site: **Config** → **Abrir el backoffice** (or go to
 `/backoffice`). For a developer who only needs the backoffice, with no
-group: `python3 manage_groups.py staff-create <username> <password>`.
+group: `python3 manage.py create-staff <username> <password>`.
 Nobody else even sees that the address exists (they get "not found").
 
 **Changing something** (Backoffice → **Puntos**):
@@ -605,7 +602,7 @@ steps (Revisar → Confirmar), same Registro.
 
 ## 9. When something goes wrong
 
-**First rule: don't panic-click.** Take a backup (`python3 backup_db.py`)
+**First rule: don't panic-click.** Take a backup (`python3 manage.py backup`)
 before trying fixes, then ask Claude. Describe exactly what you see and
 paste any error text **without** real data in it.
 
@@ -615,7 +612,8 @@ paste any error text **without** real data in it.
   broken for them yet.
 - **STOPPED** means the script refused on purpose and changed nothing.
   It prints why (e.g. two saved locations with the same name). Fix
-  that on the site, then re-run the same migration.
+  that on the site, then run `python3 manage.py migrate` again (the
+  ones already done just say ALREADY).
 - **FAILED** means it printed the path of the backup it took just
   before. Copy that path and the output to Claude.
 
@@ -653,7 +651,7 @@ To roll the whole group back to a backup (this loses everything saved
 3. **PythonAnywhere:**
    ```bash
    cd ~/asados
-   python3 backup_db.py                         # a backup of the CURRENT state, so this is undoable
+   python3 manage.py backup                     # a backup of the CURRENT state, so this is undoable
    ls -l backups/parrilla-y-alma/               # pick the file from just before the problem
    cp backups/parrilla-y-alma/asados_2026-10-22_103923.db groups/parrilla-y-alma.db   # <- your chosen file
    ```
@@ -677,12 +675,12 @@ version, so this is rare, but a browser can still hold an old copy.
 |---|---|
 | Work directly on `main` | It's protected for a reason: changes go through a branch and a pull request (section 12), so your partner sees them and conflicts surface early. Only `/release` pushes to `main` directly. |
 | `git add .` or `git add -A` | It can publish the group's real data (`*.db`, the CSV, secrets) to the public repo. It nearly happened twice. Name the files, or let Claude/`/release` stage them. |
-| Run `schema.sql` on an existing database | It starts with `DROP TABLE`, which deletes the group's whole history. Schema changes go through `/new-migration`. |
+| Run `db/schema.sql` on an existing database | It starts with `DROP TABLE`, which deletes the group's whole history. Schema changes go through `/new-migration`. |
 | Upload a database from your PC to PythonAnywhere | The live files are ahead of yours; you'd erase what the group added. |
 | Click Reload before the migrations finish OK | New code would run against an old database and pages would error. |
 | Put real data in a GitHub issue | Issues are public. |
-| Run `seed_random_asados.py` on a real group | Random asados count in the standings like real ones. |
-| Edit `templates/_cow_svg.html` by hand | It's generated from `vaca_svg.svg`; edit the drawing and re-run `build_cow_partial.py`. |
+| Run `manage.py seed` on a real group | Random asados count in the standings like real ones. |
+| Edit `templates/_cow_svg.html` by hand | It's generated from `tools/cow/vaca_svg.svg`; edit the drawing and re-run `python tools/cow/build_cow_partial.py`. |
 | Share an export token or `secret_key.txt` | The token opens a group's data without a login; the key forges logins. |
 
 ---
@@ -722,9 +720,11 @@ first letters and the menu fills in the rest).
 | `python app.py` | Run the app at http://127.0.0.1:5000 |
 | `python .claude/skills/smoke-test/smoke_test.py [--all]` | Smoke test |
 | `$env:WRAPPED_HOY="2026-12-28"; python app.py` | Run the app with a pretend date for the Wrapped (4.2) |
-| `python .claude/skills/new-migration/compare_schema.py` | Do the databases match `schema.sql`? |
+| `python .claude/skills/new-migration/compare_schema.py` | Do the databases match `db/schema.sql`? |
 | `python .claude/skills/release/release_check.py` | Pre-release safety scan (read-only) |
-| `python backup_db.py` | Back up everything now |
+| `python manage.py --help` | Every terminal command (migrate, backup, groups, users, seed...) |
+| `python manage.py backup` | Back up everything now |
+| `python manage.py migrate --list` | The migrations, in the order they run |
 | `gh issue list` · `gh issue view N` | Read the to-do list |
 | `git switch -c nico/what` | Start a branch for a task (6, 12) |
 | `gh pr list` · `gh pr checkout N` | See pull requests / try one locally (12) |
@@ -735,12 +735,12 @@ first letters and the menu fills in the rest).
 
 | Command | Does |
 |---|---|
-| `python3 backup_db.py` | Back up everything now |
-| `git pull` + every `python3 migrate_*.py` + Reload | Deploy (section 7.2) |
-| `python3 manage_groups.py list` | Groups, member counts, export tokens |
-| `python3 manage_groups.py create ...` | New group (8.4) |
-| `python3 manage_groups.py staff <user> on` | Let someone into the Backoffice (8.8) |
-| `python3 create_user.py <group> <user> <pass> "<Name>" [admin]` | New person (8.3) |
+| `python3 manage.py backup` | Back up everything now |
+| `python3 manage.py backup` + `git pull` + `python3 manage.py migrate` + Reload | Deploy (section 7.2) |
+| `python3 manage.py groups` | Groups, member counts, export tokens |
+| `python3 manage.py create-group ...` | New group (8.4) |
+| `python3 manage.py staff <user> on` | Let someone into the Backoffice (8.8) |
+| `python3 manage.py create-user <group> <user> <pass> "<Name>" [admin]` | New person (8.3) |
 
 ---
 
@@ -807,9 +807,10 @@ conflicts get fixed on the branch, never on `main`.
   conflicts"): whoever owns the branch runs `git pull origin main` on it,
   fixes the marked lines, commits, and pushes. `CONTRIBUTING.md` has the
   step by step; Claude can help ("help me resolve this merge conflict").
-- **Two database migrations in flight:** agree the order before merging.
-  The later one goes last in README's deploy list (section 7.2 here too).
-  Each migration must still pass on its own.
+- **Two database migrations in flight:** both branches may have picked
+  the same number (say `m008_`). Agree the order before merging; the one
+  merged later is renamed to the next number (`m009_`). The release
+  check refuses two files with one number. Each must still pass on its own.
 - **Version / CHANGELOG:** never on a branch - `/release` writes them on
   `main`, so they can't conflict.
 

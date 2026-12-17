@@ -33,8 +33,9 @@ work reaches the live site only when the owner releases and deploys it.
    lines on our branches, every pull request would conflict.
 4. **Changing the database shape** (a table, a column, an index) only
    through the `/new-migration` Claude skill, never by editing a
-   database by hand. Tell the owner first - two migrations made in
-   parallel need agreeing on their order.
+   database by hand. A migration is a numbered file in `migrations/`
+   (`m008_...py`). Tell the owner first - two migrations made in
+   parallel may pick the same number, and need agreeing on their order.
 5. **Run the smoke test before opening a pull request.**
 6. Code, comments and docs in **English**; everything the users see
    (labels, buttons, messages) in **Spanish**. Comments explain *why*,
@@ -50,14 +51,25 @@ venv\Scripts\activate                # Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
 
 # A TEST group with made-up asados - never a copy of the real data:
-python manage_groups.py create prueba "Prueba" prueba "prueba" "Prueba Admin"
-python seed_random_asados.py prueba 60
+python manage.py create-group prueba "Prueba" prueba "prueba" "Prueba Admin"
+python manage.py seed prueba 60
 python app.py                        # http://127.0.0.1:5000, log in as prueba / prueba
 ```
 
+After every `git pull` that brings a schema change, bring your test
+databases up to date with `python manage.py migrate` (safe to run any
+time: what's already done just says ALREADY). `python manage.py --help`
+lists every terminal command.
+
+**Where things are** (reorganised Dec 2026): `app.py` (the routes) and
+`manage.py` (every terminal command) in the root; the app's own modules
+in `brasa/`; schema changes in `migrations/`; the schema files in `db/`;
+the cow drawing and its scripts in `tools/cow/`. README's "Project
+structure" has the full map.
+
 If you want more people in the test group (to see the standings, the
 chart, several participants):
-`python create_user.py prueba otro "otro" "Otro Nombre"`, then seed again.
+`python manage.py create-user prueba otro "otro" "Otro Nombre"`, then seed again.
 
 Tell Git who you are, once: `git config --global user.name "Your Name"`
 and `git config --global user.email "you@example.com"`.
@@ -161,7 +173,7 @@ me resolve this merge conflict").
 
 **The files most likely to conflict here:** `static/style.css` (one big
 file - add new rules near the component they belong to, not all at the
-end), `app.py`, `CLAUDE.md`, and README's list of migrations.
+end), `app.py`, `CLAUDE.md`, and two new migrations with the same number.
 
 ## If you use Claude Code
 
