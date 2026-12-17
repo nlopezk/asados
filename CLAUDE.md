@@ -52,53 +52,52 @@ directly with Python.
 # Install dependencies
 pip install -r requirements.txt
 
-# Groups (v2.0+, see "Groups" below). `create` makes a NEW group's
-# empty database + its first admin, and refuses to touch a file that
-# already exists — it replaced the old init_db() one-liner, which
+# EVERY terminal job is a subcommand of manage.py (Dec 2026; it
+# replaced nine separate scripts). `python manage.py --help` lists them.
+# See "Project layout" below for where each one's code lives.
+
+# Groups (v2.0+, see "Groups" below). `create-group` makes a NEW
+# group's empty database + its first admin, and refuses to touch a file
+# that already exists — it replaced the old init_db() one-liner, which
 # would DROP every table of whatever database it was pointed at.
-python manage_groups.py create <slug> "<Name>" <admin_user> <admin_password> "<Admin name>"
-python manage_groups.py list               # groups, member counts, export tokens
-python manage_groups.py rename <slug> "<New name>"
+python manage.py create-group <slug> "<Name>" <admin_user> <admin_password> "<Admin name>"
+python manage.py groups                    # groups, member counts, export tokens
+python manage.py rename-group <slug> "<New name>"
+python manage.py staff <username> on|off   # the backoffice flag (site-wide)
+python manage.py create-staff <username> <password>
 
-# One-time conversion of a pre-v2.0 asados.db into accounts.db +
-# groups/parrilla-y-alma.db. Copies, never modifies asados.db. Safe to
-# re-run ("ALREADY migrated"); part of the every-deploy list below.
-python migrate_to_groups.py [--verify]
+# Apply schema changes to EXISTING databases without wiping them: every
+# migrations/mNNN_*.py, oldest first, on accounts.db and every
+# registered group, stopping at the first failure. Each is additive and
+# idempotent (an applied one says "already present") and prints
+# before/after row counts. Run on EVERY deploy, AFTER `git pull` and
+# BEFORE Reload (see "Rollout" in the Cortes section for why).
+python manage.py migrate
+python manage.py migrate --list                     # what's there, in order
+python manage.py migrate --only 5 path/to/copy.db   # one migration, one isolated copy
 
-# Apply a schema change to EXISTING databases without wiping them.
-# Additive and idempotent — safe to run twice, prints before/after row
-# counts so you can confirm nothing was lost. With no argument each
-# runs on EVERY registered group (or on asados.db, before the v2.0
-# conversion); pass a path to target one isolated copy. This is the
-# pattern to copy for any future schema change. On PythonAnywhere, run
-# them AFTER `git pull` but BEFORE clicking Reload (see "Rollout" in
-# the Cortes section below for why the order matters).
-python migrate_add_cortes.py [path/to/group.db]
-python migrate_fix_schema_drift.py [path/to/group.db]
-python migrate_to_groups.py
-python migrate_locations_unique_name.py [path/to/group.db]   # v2.0.1: schema.sql had lost locations.name UNIQUE
-python migrate_add_asado_status.py [path/to/group.db]        # #17: asados.status, planned asados count only once confirmed
-python migrate_add_fotos.py [path/to/group.db]               # #28: asado_fotos, each asado's photo Galería
-python migrate_add_backoffice.py [path/to/accounts.db]       # backoffice: staff flag + scoring settings, on accounts.db (not the groups)
-python migrate_add_perfil_ajustes.py [path/to/accounts.db]   # backoffice Perfil: the profile's levels + badges, on accounts.db (after the one above)
-# Run every migration on every deploy, oldest first. Each is additive
-# and idempotent, so an already-applied one is a no-op that says so.
+# The one-time v2.0 conversion of a pre-v2.0 asados.db (copies, never
+# modifies it). Archived: NOT part of `migrate`.
+python -m migrations.archive.to_groups [--verify]
 
 # Add a login to a group (no public sign-up page; group admins can also
 # do it from /config). [role] is "admin" or "normal" (default "normal"),
 # per group. Usernames are unique across the WHOLE site.
-python create_user.py <group-slug> <username> <password> <name> [role]
+python manage.py create-user <group-slug> <username> <password> <name> [role]
 
 # Fill ONE group with <count> randomly-generated asados/participations,
 # for trying out filters/Base de Asados/CSV export without typing real
 # data. The group is required on purpose — point it at a throwaway test
 # group, never one whose standings matter.
-python seed_random_asados.py <group-slug> <count>
+python manage.py seed <group-slug> <count>
 
 # On-demand backup of accounts.db + every group, into backups/accounts/
 # and backups/<slug>/ (each group is also backed up automatically on
 # every new asado — see "Automatic backups" below).
-python backup_db.py [retention_days]
+python manage.py backup [retention_days]
+
+# Photos on Cloudinary no asado points at (see "Fotos (#28)").
+python manage.py cleanup-fotos [--delete]
 
 # Run the dev server (debug=True: auto-reloads, verbose error pages)
 python app.py
@@ -124,7 +123,7 @@ before/after hash of every real file.
 **Project skills live in `.claude/skills/`** (committed, so they travel
 with the repo): `smoke-test` (above), `new-migration` (every schema
 change: template, checklist, and `compare_schema.py` to detect drift
-between a database and `schema.sql`), and `release` (`/release` only:
+between a database and `db/schema.sql`), and `release` (`/release` only:
 version bump in all four places, CHANGELOG, tag, and the PythonAnywhere
 checklist). The procedures live there; the rules stay in this file.
 
@@ -180,7 +179,7 @@ access) alongside the owner (`nlopezk`, admin). The human guides:
   which is also what keeps them from conflicting between branches.
 - **Real data never enters the repo, an issue or a PR** - unchanged, but
   now there are two people who could slip. A contributor works with a
-  test group (`manage_groups.py create prueba ...` + `seed_random_asados.py`).
+  test group (`manage.py create-group prueba ...` + `manage.py seed`).
 - **Squash and merge** is the merge style (one commit per PR on `main`);
   merged branches are deleted automatically on GitHub. After a squash
   merge, a local copy of the branch needs `git branch -D` (it looks
@@ -279,8 +278,9 @@ consequences worth knowing before touching anything data-related:
   why the historical numbers are internally consistent even though
   `config.py`'s weights have since been edited (`Bifes Vacuno` 0.7→1,
   `Chuleta de Cerdo` 0.3→0.7, `Kanka` 0.8→1, `Horno de barro` 0.3→0).
-  A `config beta.py` sitting untracked in the repo root holds the OLD
-  weights as the user's own backup — it is NOT read by anything.
+  (A local `config beta.py` held the OLD weights as a backup; it was
+  deleted in Dec 2026. Since then the weights live in the backoffice,
+  with their history in `ajustes_registro`.)
 
 **The spreadsheet is the source of truth for history, and it gets
 CORRECTED — expect re-imports, not just one import.** `Base Histórica
@@ -649,7 +649,7 @@ doesn't require rediscovering this):
   database over a live one** without checking which is ahead.
 - **The 1.x → 2.0 upgrade is a one-time procedure with its own
   checklist in README** (download → backup → pull → old migrations →
-  `migrate_to_groups.py` → Reload IMMEDIATELY → `--verify`). The gap
+  `migrations/archive/to_groups.py` → Reload IMMEDIATELY → `--verify`). The gap
   between migrating and Reloading is the one moment data can be lost:
   the old code is still writing to `asados.db`, which has already been
   copied. `--verify` exists to catch exactly that.
@@ -740,7 +740,7 @@ yet, just one Flask app with a handful of routes:
   user can edit their own `name`/password here (`POST /config/profile`)
 - `/config/users/create`, `/config/users/<id>/delete` — admin-only
   (see `admin_required` in `app.py`), lets an admin manage accounts
-  from the browser instead of only via `create_user.py`
+  from the browser instead of only via `manage.py create-user`
 - `/actividad` (`activity_log_page`) — "Registro de Actividad": who
   created/edited/deleted which asado, and when. Visible to every
   logged-in user, not admin-only — see the "Activity log" section below
@@ -784,6 +784,64 @@ from the login `username`. `participations.points` is calculated once
 at insert time and frozen — it is never recalculated if weights/formula
 change later, so historical entries keep whatever points they were
 awarded under the rules at the time.
+
+### Project layout, manage.py and the migration runner (Dec 2026)
+The root used to hold ~35 files: every module, nine terminal scripts,
+seven migrations, two schemas and the cow tools side by side. Session 2
+of the architecture review (decided with the user) sorted them:
+
+```
+app.py            the Flask app. STAYS in the root: PythonAnywhere's WSGI
+                  file does chdir + `from app import app`, so moving it
+                  would mean editing the server's WSGI file
+manage.py         every terminal job, as subcommands
+brasa/            the app's own modules (accounts, config, asado_record,
+                  standings, ...); brasa/commands/ is what manage.py runs
+migrations/       mNNN_*.py, one per schema change; engine.py; the runner
+                  in __init__.py; archive/ for the one-time v2.0 conversion
+db/               schema.sql, accounts_schema.sql
+tools/cow/        vaca_svg.svg + build_cow_partial.py + check_cow_svg.py
+templates/ static/ docs/   unchanged
+```
+The DATA files stay exactly where they were (accounts.db, groups/,
+backups/, secret_key.txt, cloudinary.txt, asados.db): they're found
+relative to the working folder, which the WSGI file sets, so the server
+needed no change. Files that ship WITH the code (the two schemas) are
+found from `brasa.DB_DIR` (built from `__file__`) instead, because the
+smoke test chdir()s into a temp folder.
+
+- **Imports are `from brasa import X`** (or `from brasa.X import ...`).
+  Run everything from the repo root (`python manage.py ...`,
+  `python app.py`); the cow tools add the root to `sys.path` themselves.
+- **manage.py is thin**: argparse, then a call into a function that
+  lives with its logic (`brasa/commands/*.py`, `brasa.backup_db`,
+  `migrations`). Imports are lazy, so `--help` never opens a database.
+  The smoke test calls `manage.main([...])` directly.
+- **A migration is a numbered FILE, not a list entry.** The runner
+  (`migrations/__init__.py`) discovers `mNNN_*.py`, refuses two with
+  one number, and runs them in order; each declares `NAME`, `TARGET`
+  ("groups" or "accounts") and `main(database)`. So README, WORKFLOW 7.2
+  and the release skill no longer carry a list that can drift: the
+  deploy is `python3 manage.py backup`, `git pull`,
+  `python3 manage.py migrate`, Reload. `release_check.py` checks the
+  numbering (unique, no gaps) instead of the old lists.
+- **`migrations/engine.py` holds what every migration does** (backup or
+  refuse, `connect_existing`, pending steps only in ONE transaction,
+  foreign-key check, row counts of every table before/after, integrity
+  check, the verdict). A migration only lists STEPS (`sql`, or `run`
+  for a data fill) plus optional `refuse`/`fills`/`summary`. m002 keeps
+  its own body (the locations rebuild); it was already applied
+  everywhere, so it wasn't rewritten. **Never edit a shipped migration**
+  beyond comments; a new change is a new number.
+- **Two branches, two migrations**: both may pick the same number. The
+  one merged later is renumbered; the release check catches a clash.
+- **The first deploy after this change** pulls onto a server without
+  manage.py, so that once its backup step is the old
+  `python3 brasa/backup_db.py`. README and WORKFLOW 7.2 say so.
+- Tested in smoke-test section 21 (numbering, every migration's
+  interface, an old-shaped copy migrated twice, stop-at-first-failure,
+  manage.py's commands); `--real-copy` runs `migrations.run_all()` on
+  its copies.
 
 ### Groups — one database FILE per group (v2.0)
 One site hosts several groups, each a completely separate competition.
@@ -865,7 +923,7 @@ lowercase letters, digits and single hyphens, checked every time a path
 is built — not only at creation. No request ever supplies a filename;
 paths only come from registry rows. The filename isn't stored as its
 own column either, so the registry and the filesystem can't disagree.
-Slugs never change; names do (`manage_groups.py rename`).
+Slugs never change; names do (`manage.py rename-group`).
 
 **Usernames are unique site-wide, case-insensitively** (`COLLATE
 NOCASE` on `accounts.username`) — one login page means "Nico" in one
@@ -875,7 +933,7 @@ group and "nico" in another would be indistinguishable to a human.
 from the current group's file, so an admin of one group has no powers
 elsewhere. `create_user_route`/`delete_user_route` work only on the
 current group's file — a member id from another group simply isn't in
-it. Creating groups is done from the terminal (`manage_groups.py`), and
+it. Creating groups is done from the terminal (`manage.py create-group`), and
 terminal access IS the site-owner role. The one site-wide flag is
 **staff** (`accounts.is_staff`, Dec 2026), which opens the backoffice
 and is itself granted only from the terminal - see "The backoffice"
@@ -887,7 +945,7 @@ between `g.db` and `g.accounts_db`, so `create_member_account()` /
 earlier steps if a later one fails. The order is chosen so a crash
 mid-way leaves only harmless leftovers (an account with no membership
 can't get past login; a member with no account just can't log in).
-`migrate_to_groups.py` CAN use one transaction — it ATTACHes
+`migrations/archive/to_groups.py` CAN use one transaction — it ATTACHes
 accounts.db to the group file's connection, and a single COMMIT is
 atomic across both, but only in rollback-journal mode, which it forces
 (SQLite's cross-file atomicity does NOT hold in WAL mode).
@@ -897,35 +955,37 @@ atomic across both, but only in rollback-journal mode, which it forces
 with one file per group, a typo, a missing migration or the wrong
 working directory would have meant someone's asados quietly saved into
 a stray empty "group". Use it for every app-side and script-side open
-of an existing database. Only `manage_groups.py create` and
-`migrate_to_groups.py` create files, and both check first that the
-file doesn't exist.
+of an existing database. Only `manage.py create-group` and
+`migrations/archive/to_groups.py` create files, and both check first
+that the file doesn't exist.
 
 **Every script that touches data now has to say which group, or
-cover all of them.** Schema migrations default to EVERY registered
-group via `accounts.migration_targets()` (or to `asados.db` during the
-v2.0 deploy itself, before conversion); `backup_db.py` covers
-accounts.db + every group; `create_user.py` and `seed_random_asados.py`
-take a slug — the seed script has no default at all, since its v1
+cover all of them.** `manage.py migrate` runs each migration on EVERY
+registered group (or on accounts.db, per its `TARGET`); `manage.py
+backup` covers accounts.db + every group; `create-user` and `seed`
+take a slug — the seed command has no default at all, since its v1
 default was "the only, real database". The REGISTRY (not a listing of
 `groups/`) is the authority on what counts as a group — a stray file
 in that folder must never be migrated or backed up as if it were one,
 and a registered group whose file is missing is an error, not a skip.
 
 **Checklist for new code:**
-- A new table in group data → `schema.sql` + a migration (runs on
-  every group automatically via `migration_targets()`), and
-  `migrate_to_groups.py`'s `GROUP_TABLES` if it has an `id` column
-  worth verifying.
-- A new table about logins/groups → `accounts_schema.sql`, which must
-  stay `IF NOT EXISTS` throughout and never DROP anything.
+- A new table in group data → `db/schema.sql` + a new numbered
+  migration in `migrations/` (`TARGET = "groups"`: `manage.py migrate`
+  runs it on every group), and `migrations/archive/to_groups.py`'s
+  `GROUP_TABLES` if it has an `id` column worth verifying.
+- A new table about logins/groups → `db/accounts_schema.sql`, which must
+  stay `IF NOT EXISTS` throughout and never DROP anything (and a
+  migration with `TARGET = "accounts"`).
 - A new route → it gets its data through `get_db()`, never by opening
   a file itself. A route without login (like the export) must call
   `use_group()` with a group it resolved itself.
-- A new script → never `import app`; use accounts.py's helpers (and
-  asado_record.py to write asados).
+- A new terminal job → a function in `brasa/commands/` (or wherever its
+  logic lives) plus a subcommand in `manage.py`, never a new script in
+  the root. Never `import app`; use `brasa.accounts`' helpers (and
+  `brasa.asado_record` to write asados).
 - A new child table of `asados` → add it to `asado_record.CHILD_TABLES`
-  (the smoke test checks that tuple against schema.sql's foreign keys).
+  (the smoke test checks that tuple against db/schema.sql's foreign keys).
 
 **Not built yet, on purpose:** web-based group creation, invitations,
 one login in several groups, per-group scoring weights (every group
@@ -950,8 +1010,8 @@ levels and badges), was added after #34 landed; see "Perfil (#34)".
   `peso`, and for Tipo de Carne `icono` and `abre_cortes` (was
   `CATEGORIAS_CON_DESPIECE`). **config.py no longer has any weight** -
   a second copy would be a trap; the starting values are recorded once,
-  as history, in `migrate_add_backoffice.py` (also what a fresh install
-  is seeded with, via `manage_groups.py`). The FORMULA stays in
+  as history, in `m006_add_backoffice.py` (also what a fresh install
+  is seeded with, via `manage.py create-group`). The FORMULA stays in
   config.py (`evaluate_formula()`): eval() is only safe because a
   developer writes it. Global, not per group.
 - **`ajustes.py` is the one place they're read and changed.**
@@ -975,7 +1035,7 @@ levels and badges), was added after #34 landed; see "Perfil (#34)".
   per changed field (who, when, old -> new); no restore button. Weights:
   0 to 10, max 2 decimals, comma or point (`parse_peso`, Decimal-based).
 - **Staff** (`accounts.is_staff`): site-wide, granted only by
-  `manage_groups.py staff <user> on|off`; `staff-create` makes a
+  `manage.py staff <user> on|off`; `staff-create` makes a
   groupless backoffice-only login, which logs straight in there.
   `load_logged_in_user()` sets `g.staff` BEFORE the group steps and
   apart from `g.username` (which group pages read as "logged in to a
@@ -987,7 +1047,7 @@ levels and badges), was added after #34 landed; see "Perfil (#34)".
   section, 900px column, tables scroll sideways on a phone. Spanish.
 - **Each environment has its own settings** (local vs live accounts.db).
   Real changes are made on the live site.
-- **Deploy**: `migrate_add_backoffice.py` is the first migration on
+- **Deploy**: `m006_add_backoffice.py` is the first migration on
   accounts.db, not the groups (`TARGET = "accounts"`, so the smoke
   test's real-copy run aims it there). Before Reload, as always.
 - **Gotcha hit building it**: a `.visually-hidden` label (position:
@@ -1170,7 +1230,7 @@ both delete and the edit's wholesale replace, and the smoke test
 compares it against schema.sql's foreign keys.
 
 **Rollout order on PythonAnywhere is load-bearing**: backup →
-`git pull` → `python3 migrate_add_cortes.py` → **then** Reload. Reload
+`git pull` → `python3 m001_add_cortes.py` → **then** Reload. Reload
 first and the new code runs against a database with no `asado_cortes`,
 so every asado page throws "no such table" until the migration catches
 up. Pulling doesn't restart the app, so the old code keeps serving
@@ -1425,7 +1485,7 @@ only where you're specifically talking about the login credential.
 ### asado_record.py — the ONE place an asado is written (v2.1.0)
 Before 2.1.0, saving an asado was written out three times: in
 `new_asado()`, in `edit_asado()` (line for line, with the comments
-thinned out), and in `seed_random_asados.py`, which had already drifted
+thinned out), and in `manage.py seed`, which had already drifted
 (no cortes, no activity log). Adding one child table meant touching
 about seven places. Found by `/mattpocock-skills:improve-codebase-architecture`;
 the refactor was proven behaviour-preserving with a differential run
@@ -1615,7 +1675,7 @@ the same non-fatal backup as `new_asado()`).
 "N asados esperan confirmación" at the top, independent of the filters.
 Nothing confirms or deletes an asado automatically.
 
-**Rollout**: `migrate_add_asado_status.py` adds `asados.status` (DEFAULT
+**Rollout**: `m004_add_asado_status.py` adds `asados.status` (DEFAULT
 `'confirmado'`) and marks anything dated after today `'planificado'`,
 printing how many. Once the column exists it never re-marks anything
 (the app owns it from then on). Run it before Reload like every
@@ -1666,7 +1726,7 @@ computer) uploads the original; the signed incoming transformation
 - **Deleting never waits on Cloudinary.** The row goes first (commit),
   then `delete_photo_files()` tries the file, best effort. Leftovers -
   and photos uploaded on a form that was never saved - are what
-  `python cleanup_fotos.py` lists (`--delete` to remove; it skips
+  `python manage.py cleanup-fotos` lists (`--delete` to remove; it skips
   anything under 24h old and only sees its own environment's folders).
 - **No Cloudinary SDK**: signing and the delete are stdlib (hashlib,
   urllib), so `requirements.txt` is still just Flask. The one network
@@ -1694,7 +1754,7 @@ computer) uploads the original; the signed incoming transformation
   admin deletes (`delete_foto_route`, 403 otherwise).
 - **Not built, on purpose**: choosing a cover, captions, private
   (signed) delivery URLs - a photo's URL is unguessable but public.
-  Photos are not in `backup_db.py`'s backups (the ids are).
+  Photos are not in `brasa/backup_db.py`'s backups (the ids are).
 
 ### Standings (#14) — one module decides "who's ahead"; formatting.py writes it
 **`standings.py` is the ONE place confirmed participations become a
@@ -1754,7 +1814,7 @@ asados"). Designed by Augusto with the committee; the decisions:
 - **Levels ("El camino del fuego") and badges live in accounts.db**
   (`niveles`, `insignias`), edited by staff at `/backoffice/perfil`
   (`ajustes_perfil.py`: read, two-step review/save, log - the same
-  pattern as the weights; seeded by `migrate_add_perfil_ajustes.py`,
+  pattern as the weights; seeded by `m007_add_perfil_ajustes.py`,
   which also holds the starting values as history). Starting levels:
   0 / 10 / 25 / 50 / 100 points. Mind the scale: one asado gives AT
   MOST 1 point per person (~0.45 on average), so level 5 is 200+
@@ -1805,7 +1865,7 @@ asados"). Designed by Augusto with the committee; the decisions:
   which would shadow the standard library's `profile`); the URL
   `/perfil` and everything a member reads stay Spanish.
 - **"En Brasa desde" = the EARLIER of the account's `created_at` and
-  the first confirmed asado.** `migrate_to_groups.py` stamped every
+  the first confirmed asado.** `migrations/archive/to_groups.py` stamped every
   pre-v2.0 account with the migration date, so the account alone would
   say a 2024 veteran joined in Oct 2026 and delay their anniversary
   badges by years.
@@ -2029,12 +2089,12 @@ the same `normalizeDecimalInput()` wired to its `input` event, and
 re-opens this exact bug for that one field.
 
 ### Automatic backups — on new_asado() and on confirming a planned asado (#17), not on other edits/deletes
-`backup_db.py`'s `backup_database()` is called from `new_asado()`
+`brasa/backup_db.py`'s `backup_database()` is called from `new_asado()`
 right after `db.commit()`, so every new asado triggers a fresh, safe
 copy of that GROUP's whole database into `backups/<slug>/` (gitignored,
 next to `app.py`, never served by Flask since it isn't under
 `static/`). One folder per group so each group's 14-day retention
-prunes only its own snapshots; `python backup_db.py` (manual) also
+prunes only its own snapshots; `python brasa/backup_db.py` (manual) also
 covers `accounts.db`, into `backups/accounts/`. This
 was a deliberate choice to mirror "autosaves whenever something
 changes" (the user's own framing: "like Google Sheets") rather than a
@@ -2936,16 +2996,16 @@ group is asking. `find_group_by_export_token()` compares against every
 group's token with `compare_digest()` (and keeps looping after a match,
 so timing reveals nothing about which group matched); the route then
 calls `use_group()`. One token per group means a leaked Sheets link
-exposes one group, never all. `migrate_to_groups.py` copied the old
+exposes one group, never all. `migrations/archive/to_groups.py` copied the old
 `export_token.txt` value into "Parrilla y Alma", so the existing Sheets
 formula kept working; that file (still gitignored) is no longer read.
 **Rotating a group's token** is an UPDATE of that row (there's no
-command for it yet — add one to `manage_groups.py` the first time it's
+command for it yet — add one to `manage.py` (`brasa/commands/groups.py`) the first time it's
 needed); the old URL in the Sheet stops working immediately. Do this
 if a token ever leaks (shared in a screenshot, a chat log, etc.).
 
 **Setting it up**: get the group's live token with `python3
-manage_groups.py list` in a PythonAnywhere Bash console (or locally) —
+manage.py groups` in a PythonAnywhere Bash console (or locally) —
 tokens are LOCAL to each environment's accounts.db, so dev and live
 differ on purpose. Then in a Google Sheet:
 `=IMPORTDATA("https://asados.pythonanywhere.com/export/base-asados.csv?token=PASTE_HERE")`.
@@ -3243,9 +3303,9 @@ rate limits), both called directly from the browser in
 ### Login: session-based, accounts created manually, no public sign-up
 - No OAuth yet — Flask's built-in `session` (signed cookie) only.
 - There is **no public registration page by design**. A group's first
-  admin is created with the group (`manage_groups.py create`); that
+  admin is created with the group (`manage.py create-group`); that
   admin then creates the rest of the group's accounts from `/config` in
-  the browser, or `create_user.py <group-slug> ...` from the terminal.
+  the browser, or `manage.py create-user <group-slug> ...` from the terminal.
   Don't add a `/register` route without checking first. Logins live in
   accounts.db, not in the group files — see "Groups" above.
 - `users.role` is either `"admin"` or `"normal"` (see the `CHECK`
@@ -3364,12 +3424,12 @@ the app match `config.py`'s formula exactly.
   group's entire history — locally AND on PythonAnywhere, with
   `backups/` on the same disk as the only copy. The `init_db()`
   one-liner that used to do exactly this was REMOVED in v2.0; only
-  `manage_groups.py create` runs `schema.sql` now, and only on a file
+  `manage.py create-group` runs `schema.sql` now, and only on a file
   it has just checked doesn't exist. This advice used to read "any schema change requires recreating
   the DB", which was true and harmless when the database held seeded
   test data; following it literally today would be a catastrophe.
   **A schema change now ships as an additive migration script instead**
-  — see `migrate_add_cortes.py` (the first one, added in 1.6.0) as the
+  — see `m001_add_cortes.py` (the first one, added in 1.6.0) as the
   worked example to copy: `CREATE TABLE IF NOT EXISTS` only, never
   reads `schema.sql` (that would drag the DROPs along), backs up first,
   idempotent, and prints before/after row counts for every existing
@@ -3388,7 +3448,7 @@ the app match `config.py`'s formula exactly.
   Secure column), not by reasoning about the environment; if it's
   empty, set `ASADOS_HTTPS=1` on the Web tab and Reload.
 - **Backup filenames are second-resolution and so can collide.**
-  `backup_db.py` appends `-2`, `-3` when a name is already taken. The
+  `brasa/backup_db.py` appends `-2`, `-3` when a name is already taken. The
   1.7.4 audit found five backups in one second all writing to a single
   file, silently overwriting each other — so a burst of activity was
   protected by fewer snapshots than the file list suggested. Keep any
