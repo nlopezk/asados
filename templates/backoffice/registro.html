@@ -1,0 +1,39 @@
+{% extends "backoffice/base.html" %}
+{% block title %}Registro{% endblock %}
+{#
+    backoffice/registro.html - every change made in the backoffice,
+    newest first (ajustes.registro()). One row per changed field.
+    There's no "undo" button: to undo, change the value back, which is
+    logged too.
+#}
+{% block content %}
+<h1>Registro</h1>
+<p class="bo-intro">Cada cambio hecho en el backoffice: quién, cuándo, y de qué a qué.</p>
+{% if filas %}
+<div class="spreadsheet-wrapper">
+<table class="spreadsheet-table bo-table">
+    <thead>
+        <tr>
+            <th scope="col">Fecha</th><th scope="col">Quién</th><th scope="col">Sección</th>
+            <th scope="col">Qué</th><th scope="col">Campo</th><th scope="col">Antes</th><th scope="col">Después</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for f in filas %}
+        <tr>
+            <td>{{ f.created_at }}</td>
+            <td>{{ f.actor }}</td>
+            <td>{{ f.seccion }}</td>
+            <th scope="row" class="bo-nombre">{{ f.objeto }}</th>
+            <td>{{ f.campo }}</td>
+            <td class="bo-antes">{{ f.antes if f.antes is not none else "—" }}</td>
+            <td class="bo-despues">{{ f.despues if f.despues is not none else "—" }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="bo-note">Todavía no hay cambios.</p>
+{% endif %}
+{% endblock %}

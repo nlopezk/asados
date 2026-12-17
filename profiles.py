@@ -159,30 +159,28 @@ def group_stats(db, today):
     return stats
 
 
-def ranking(stats, accounts):
+def position(stats, member_id):
     """
-    Member ids in podium order. Ties are broken in this order:
-      1. more points;
-      2. more asados;
-      3. the OLDER account (accounts.created_at);
-      4. the lower member id, as a last resort, so the order never
-         depends on chance. It's needed: every account migrated in v2.0
-         shares the same creation date.
-    Points arrive already rounded (group_stats()), so a real tie is
-    compared as a tie.
+    The member's place in the group, with ties SHARED: 1, 2, 2, 4 - the
+    same rule as Resumen's ranking (#32, app.competition_ranks) and the
+    Wrapped (wrapped.competition_ranks), so one person can't be "2nd" on
+    Resumen and "3rd" on their own profile. The owner decided this in
+    Dec 2026 (issue #14): ties are never broken by asados, account age
+    or anything else, because that would quietly decide the competition
+    on a technicality.
 
-    Members with no confirmed asado aren't ranked (like Resumen: a
-    position among people who never came says nothing).
+    The place is 1 + how many members have MORE points, which is exactly
+    standard competition ranking. Points arrive already rounded to 2
+    decimals (group_stats()), the precision the app stores and shows, so
+    a float sum a hair apart still counts as the tie everyone can see.
 
-    Note: Resumen and the home cards sort by points alone (issue #14).
-    This is the rule the committee asked for on the profile; if #14
-    unifies the standings, it should use this function.
+    Members with no confirmed asado aren't ranked (None), like Resumen:
+    a position among people who never came says nothing.
     """
-    no_account = date.max  # a member without an account goes last at tie-break 3
-    return sorted(
-        stats,
-        key=lambda m: (-stats[m]["points"], -stats[m]["asados"], accounts.get(m, no_account), m),
-    )
+    if member_id not in stats:
+        return None
+    mine = stats[member_id]["points"]
+    return 1 + sum(1 for m in stats if stats[m]["points"] > mine)
 
 
 # ---------------------------------------------------------------------
@@ -317,7 +315,6 @@ def build(db, accounts_db, group, member_id, today):
     accounts = account_dates(accounts_db, group["id"])
     arrivals = arrival_by_member(db, accounts)
     stats = group_stats(db, today)
-    order = ranking(stats, accounts)
     own = stats.get(member_id, {"points": 0, "asados": 0, "fire": 0, "points_month": 0})
 
     member_badges = badges.compute_group(db, arrivals, today)[member_id]
@@ -333,7 +330,7 @@ def build(db, accounts_db, group, member_id, today):
         "points_month": own["points_month"],
         "asados": own["asados"],
         "fire": own["fire"],
-        "position": order.index(member_id) + 1 if member_id in order else None,
+        "position": position(stats, member_id),
         "level": level_for(own["points"]),
         "fire_path": fire_path(own["points"]),
         "badges": member_badges,

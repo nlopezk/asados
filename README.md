@@ -28,7 +28,8 @@ own members, asados and standings, completely separate from the others.
 ## How the data is stored (v2.0+)
 
 ```
-accounts.db                  <- logins, the list of groups, who's in which group
+accounts.db                  <- logins, the list of groups, who's in which group,
+                                and the points weights (changed in the Backoffice)
 groups/parrilla-y-alma.db    <- one file per group: its asados, members, points...
 groups/<another-group>.db
 ```
@@ -70,6 +71,7 @@ add their own members from the app's **Configuración** page.
    python migrate_locations_unique_name.py
    python migrate_add_asado_status.py
    python migrate_add_fotos.py
+   python migrate_add_backoffice.py
    ```
 6. *(Optional)* **Fill a test group with random data**, so you have
    something to click around and filter. ⚠️ It writes into the group
@@ -109,6 +111,10 @@ python manage_groups.py list                       # every group, its member cou
 python manage_groups.py rename <slug> "<New name>" # the slug and file never change, only the name
 python manage_groups.py create <slug> "<Name>" <admin_user> <admin_password> "<Admin display name>"
 
+# The Backoffice (/backoffice): who may open it. Site-wide, terminal only.
+python manage_groups.py staff <username> on|off
+python manage_groups.py staff-create <username> <password>   # a backoffice-only login, no group
+
 # Add one person to a group from the terminal (group admins can also
 # do this from Configuración). Usernames are unique across the whole site.
 python create_user.py <group-slug> <username> <password> "<Name>" [admin|normal]
@@ -146,7 +152,12 @@ As_app/
 ├── migrate_locations_unique_name.py <- v2.0.1: locations.name UNIQUE for groups created since 2.0
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
 ├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
+├── migrate_add_backoffice.py <- accounts.db: staff flag + the scoring settings (moved out of config.py)
+├── ajustes.py              <- The scoring settings (options + weights): read, review, save
+├── backoffice.py           <- The staff-only backoffice at /backoffice (its routes)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
+├── wrapped.py              <- Brasa Wrapped: the June/December summary cards, calculated live (#39)
+├── calculadora.py          <- Calculadora de Asado: its parameters (EDIT HERE) and its maths
 ├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
 ├── vaca_svg.svg            <- SOURCE artwork for the cow diagram (edit this in Inkscape)
 ├── build_cow_partial.py    <- Turns vaca_svg.svg into templates/_cow_svg.html
@@ -175,14 +186,18 @@ As_app/
 │   ├── _cow_diagram.html       (interactive cow: caption + hover/click behaviour)
 │   ├── _cow_svg.html           (GENERATED from vaca_svg.svg — do not edit by hand)
 │   ├── cortes.html             (beef-cut reference page)
+│   ├── herramientas.html       (the tools page: one card per tool)
+│   ├── calculadora.html        (how much meat, charcoal, bread and drinks to buy)
 │   ├── profile.html            (a person's profile: points, level, badges, history - #34)
 │   ├── resumen.html            (standings table, sortable + filterable)
+│   ├── wrapped.html            (Brasa Wrapped: full-screen cards + the Boleta image)
 │   ├── base_asados.html        (flat spreadsheet view + CSV export)
 │   ├── ubicaciones.html        (reusable saved-locations pool)
 │   ├── activity_log.html       (who created/edited/deleted what, and when)
 │   └── config.html             (profile settings + admin user management)
 ├── static/
 │   ├── style.css           (all the visual styling, following docs/brand/BRAND.md)
+│   ├── wrapped.css         (the /wrapped page only, loaded by wrapped.html)
 │   ├── favicon.svg         (browser-tab icon: the Brasa B on burgundy)
 │   └── brand/              (served copies of the logo masters - never edit, copy over)
 └── .claude/skills/         <- Claude Code skills (development only, never served)
@@ -212,8 +227,12 @@ As_app/
   weight. Any member can add or edit any of their group's asados;
   **deleting is admin-only**.
 - **Points** — calculated per participant from the formula in `config.py`
-  (the same rules for every group, for now), then **frozen**: changing a
-  weight later never rewrites history.
+  and the weights set in the Backoffice (the same for every group, for
+  now), then **frozen**: changing a weight later never rewrites history.
+- **Backoffice** (`/backoffice`, staff only) — where the points weights
+  are changed: every option of every scored variable, its weight, added
+  or retired, each change reviewed (old → new) before it applies and
+  kept in a change log. Everyone who isn't staff gets "not found".
 - **Calendar** — on the home page, between the group summary and the
   list: a month grid (Monday first) with each asado's name on its day,
   arrows to change month, and a "+" on every day to add an asado on that
@@ -223,8 +242,27 @@ As_app/
   the next save by any member (the "Confirmar asado" button) confirms it
   and its points count. Overdue plans are listed at the top of the home
   page. See `GLOSSARY.md` and `docs/adr/0001-planned-asados-score-on-confirmation.md`.
-- **Resumen** (`/resumen`) — the standings table, one row per member, with
-  filters (year, semester) and sortable columns.
+- **Brasa Wrapped** (`/wrapped`) — twice a year, a summary in
+  full-screen cards, like a phone story: first the group's (numbers,
+  podium, cut, month, streak, record, place), then each member's own
+  (position, role, place, cut, "yunta") and their **Boleta**, the one
+  card that can be shared or downloaded as an image. June's covers the
+  1st semester and can be seen 23 Jun – 22 Jul; December's covers the
+  year, 24 Dec – 22 Jan. During those days a banner on the home page
+  leads to it; the rest of the year `/wrapped` says when it's back.
+  Calculated live from confirmed asados (no table of its own), and it
+  never shows an address: only places saved in Ubicaciones, by name.
+  To look at it out of season on your PC: `$env:WRAPPED_HOY="2026-12-28"; python app.py`
+  (ignored on PythonAnywhere; the page then says "Fecha simulada").
+- **Resumen** (`/resumen`) — the ranking for the chosen year/semester:
+  the leader, everyone's place (ties share it: 1, 2, 2, 4) with podium
+  medals, the gap to whoever is ahead and how they moved since the last
+  asado, plus "Ver la temporada", a month-by-month replay of who passed
+  whom. Then seven headline tiles (asados, total and average points,
+  favourite cocción and weekday, days since the last asado, longest
+  streak of consecutive days) for the whole group or one person (their
+  own "Persona" filter), and the full standings table, one row per
+  member with sortable columns, folded under "Tabla completa".
 - **Base de Asados** (`/base-asados`) — flat spreadsheet view (one row per
   participation) with a full CSV export, plus a token-gated version of
   that same export (`/export/base-asados.csv?token=...`) meant for
@@ -238,7 +276,13 @@ As_app/
   record it. `/cortes` shows the same diagram as a read-only
   reference, plus the icon legend for the other meat types. The cuts
   are descriptive only — **they never affect points**.
-- **Ubicaciones** (`/ubicaciones`) — a reusable pool of saved places to
+- **Calculadora de Asado** (`/calculadora`, under Herramientas in the menu) — how
+  much meat to buy, split by type, plus charcoal, bread, drinks, salad
+  and salt, from the number of guests and the kind of asado. Its
+  numbers all live at the top of `calculadora.py`; version 1 uses the
+  rules of Corrales del Sur's public calculator. Saves nothing, never
+  affects points.
+- **Ubicaciones** (`/ubicaciones`, from Config) — a reusable pool of saved places to
   quick-fill the asado form, so a recurring spot doesn't need retyping.
 - **Registro de Actividad** (`/actividad`) — who created, edited, or deleted
   each asado, with a field-by-field diff of every edit.
@@ -287,6 +331,7 @@ python3 migrate_to_groups.py
 python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
 python3 migrate_add_fotos.py
+python3 migrate_add_backoffice.py
 ```
 
 **4. Click "Reload" on the Web tab.** The new code goes live here, and

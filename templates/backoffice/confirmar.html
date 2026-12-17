@@ -1,0 +1,51 @@
+{% extends "backoffice/base.html" %}
+{% block title %}Confirmar cambios{% endblock %}
+{#
+    backoffice/confirmar.html - step 2 of every change: what will change,
+    old -> new, and a button to really do it.
+
+    The proposal is re-sent as hidden inputs (`campos`, the reviewed form
+    minus its CSRF token), so "Confirmar" saves exactly what's shown
+    here. The server works the changes out again against the database
+    as it is at that moment (ajustes.guardar), so if someone else saved
+    in between, nothing of theirs is silently undone.
+#}
+{% block content %}
+<h1>Confirmar cambios</h1>
+<p class="bo-intro">Esto es lo que va a cambiar. Rige apenas confirmes, en todos los grupos.</p>
+
+<div class="spreadsheet-wrapper">
+<table class="spreadsheet-table bo-table">
+    <thead>
+        <tr><th scope="col">Qué</th><th scope="col">Campo</th><th scope="col">Antes</th><th scope="col">Después</th></tr>
+    </thead>
+    <tbody>
+        {% for c in cambios %}
+        <tr>
+            <th scope="row" class="bo-nombre">{{ c.objeto }}</th>
+            <td>{{ c.campo }}</td>
+            <td class="bo-antes">{{ c.antes if c.antes is not none else "—" }}</td>
+            <td class="bo-despues">{{ c.despues }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+</div>
+
+<p class="bo-note">
+    Los asados ya confirmados no cambian: guardan los pesos con que se guardaron.
+    {% if cambia_pesos %}
+    Los asados <strong>planificados</strong> toman los pesos nuevos la próxima vez
+    que alguien los guarde (por ejemplo, al confirmarlos).
+    {% endif %}
+</p>
+
+<form method="post" action="{{ url_for('backoffice.guardar_puntos') }}" class="bo-actions">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% for nombre, valor in campos %}
+    <input type="hidden" name="{{ nombre }}" value="{{ valor }}">
+    {% endfor %}
+    <button type="submit" class="primary-button">{{ icon("circle-check") }}Confirmar</button>
+    <a class="secondary-button" href="{{ url_for('backoffice.puntos') }}">Cancelar</a>
+</form>
+{% endblock %}

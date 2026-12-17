@@ -1,0 +1,139 @@
+{% extends "backoffice/base.html" %}
+{% block title %}Puntos{% endblock %}
+{#
+    backoffice/puntos.html - the scoring settings: every option of every
+    variable of the formula, with its weight.
+
+    One section per variable (Tipo de Carne, Cocción, Superficie, Local,
+    Rol), each its OWN form: "Revisar cambios" reviews only that table.
+    Nothing is saved from here - every button goes to the confirmation
+    page first (backoffice/confirmar.html), which shows old -> new.
+
+    `filas` (hidden, one per row) tells the server which rows this form
+    carried. A checkbox left unticked sends NOTHING, so without that list
+    "this row's checkbox is off" and "this row wasn't in the form" would
+    look the same (ajustes._cambios_de_edicion).
+
+    Names can't be edited here, on purpose: a name is the exact text
+    stored in every group's asados, so renaming it here alone would
+    orphan them. (Renaming is a later, separate feature.)
+#}
+{% block content %}
+<h1>Puntos</h1>
+<p class="bo-intro">
+    Los pesos de cada opción. Un cambio rige desde el próximo asado que se
+    guarde, en <strong>todos los grupos</strong>; los asados ya confirmados
+    conservan los pesos con que se guardaron.
+</p>
+<p class="bo-formula">
+    <span class="bo-formula-label">Fórmula</span>
+    <code>{{ formula }}</code>
+    <span class="bo-hint">Se cambia sólo en config.py (no desde aquí).</span>
+</p>
+
+{% for variable, categorias in secciones %}
+<section class="bo-section" id="seccion-{{ variable }}" aria-labelledby="titulo-{{ variable }}">
+    <h2 id="titulo-{{ variable }}">{{ variable_labels[variable] }}</h2>
+
+    <form method="post" action="{{ url_for('backoffice.revisar_puntos') }}#seccion-{{ variable }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="accion" value="editar">
+        <input type="hidden" name="variable" value="{{ variable }}">
+        <div class="spreadsheet-wrapper">
+        <table class="spreadsheet-table bo-table">
+            <thead>
+                <tr>
+                    <th scope="col">Opción</th>
+                    <th scope="col">Peso</th>
+                    {% if variable == "carne" %}
+                    <th scope="col">Ícono</th>
+                    <th scope="col">Abre cortes</th>
+                    {% endif %}
+                    <th scope="col">Activa</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in categorias %}
+                <tr class="{% if not c.activa %}bo-retirada{% endif %}">
+                    <th scope="row" class="bo-nombre">
+                        <input type="hidden" name="filas" value="{{ c.id }}">
+                        {{ c.nombre }}
+                        {% if not c.activa %}<span class="bo-tag">Retirada</span>{% endif %}
+                    </th>
+                    <td>
+                        {# type="text" + inputmode="decimal", never type="number": a
+                           number box silently drops a typed comma ("0,85" -> "085").
+                           See CLAUDE.md, "Decimal input accepts ',' as well as '.'". #}
+                        <input type="text" inputmode="decimal" class="bo-peso decimal-input"
+                               name="peso-{{ c.id }}" value="{{ fmt_peso(c.peso) }}" required
+                               aria-label="Peso de {{ c.nombre }}">
+                    </td>
+                    {% if variable == "carne" %}
+                    <td>
+                        <input type="text" class="bo-icono" name="icono-{{ c.id }}" value="{{ c.icono }}"
+                               maxlength="16" aria-label="Ícono de {{ c.nombre }}">
+                    </td>
+                    <td>
+                        <label class="bo-check">
+                            <input type="checkbox" name="abre_cortes-{{ c.id }}" value="1" {% if c.abre_cortes %}checked{% endif %}>
+                            <span class="visually-hidden">{{ c.nombre }} abre el selector de cortes</span>
+                        </label>
+                    </td>
+                    {% endif %}
+                    <td>
+                        <label class="bo-check">
+                            <input type="checkbox" name="activa-{{ c.id }}" value="1" {% if c.activa %}checked{% endif %}>
+                            <span class="visually-hidden">{{ c.nombre }} activa</span>
+                        </label>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        </div>
+        <button type="submit" class="primary-button">Revisar cambios</button>
+    </form>
+
+    <details class="bo-nueva">
+        <summary>{{ icon("plus") }}Agregar una opción a {{ variable_labels[variable] }}</summary>
+        <form method="post" action="{{ url_for('backoffice.revisar_puntos') }}" class="bo-nueva-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="accion" value="nueva">
+            <input type="hidden" name="variable" value="{{ variable }}">
+            <div class="bo-field">
+                <label for="nueva-nombre-{{ variable }}">Nombre</label>
+                <input type="text" id="nueva-nombre-{{ variable }}" name="nombre" maxlength="60" required>
+            </div>
+            <div class="bo-field">
+                <label for="nueva-peso-{{ variable }}">Peso <span class="bo-hint">0 a {{ peso_maximo }}</span></label>
+                <input type="text" inputmode="decimal" class="bo-peso decimal-input" id="nueva-peso-{{ variable }}" name="peso" required>
+            </div>
+            {% if variable == "carne" %}
+            <div class="bo-field">
+                <label for="nueva-icono">Ícono <span class="bo-hint">un emoji, opcional</span></label>
+                <input type="text" class="bo-icono" id="nueva-icono" name="icono" maxlength="16">
+            </div>
+            <label class="bo-check bo-check-labelled">
+                <input type="checkbox" name="abre_cortes" value="1"> Abre el selector de cortes (la vaca)
+            </label>
+            {% endif %}
+            <button type="submit" class="secondary-button">Revisar</button>
+        </form>
+    </details>
+</section>
+{% endfor %}
+
+<script>
+    // Turns a typed comma into a point as you type, so what's on screen
+    // is what gets submitted. The server accepts either anyway
+    // (ajustes.parse_peso) - this is only so nobody wonders which one
+    // "counts". Same helper as the asado form's (this app has no shared
+    // JS file, by design).
+    function normalizeDecimalInput(event) {
+        event.target.value = event.target.value.replace(",", ".");
+    }
+    document.querySelectorAll(".decimal-input").forEach(function (campo) {
+        campo.addEventListener("input", normalizeDecimalInput);
+    });
+</script>
+{% endblock %}

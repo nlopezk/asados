@@ -17,6 +17,63 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.3.0] - 2026-12-17
+> **Includes a migration: `migrate_add_backoffice.py`.** On the server,
+> run it with the others **before** clicking Reload: the new code reads
+> the points weights from the tables it adds, so without it every page
+> fails. It runs on `accounts.db` (not the group files), backs it up
+> first, adds one column and two tables filled with today's weights,
+> and changes nothing that exists. Then let yourself in with
+> `python3 manage_groups.py staff <your-username> on`.
+
+### Added
+- **Backoffice (part 1)**, for staff only, at `/backoffice`. Staff can
+  change the weight of any option in the points formula (Tipo de Carne,
+  Cocción, Superficie, Local, Rol), add a new option, or retire one.
+  Every change shows before and after, asks for confirmation, applies
+  to every group at once, and is recorded in the backoffice's Registro.
+  The formula itself is not editable.
+- **Staff accounts**, switched on from the terminal
+  (`manage_groups.py staff <user> on|off`, or `staff-create` for a
+  backoffice-only login). Staff in a group see a link on Config; for
+  everyone else the backoffice doesn't exist.
+
+### Changed
+- **The points weights moved out of `config.py` into the database.**
+  Nothing changes for anyone's points: past asados keep exactly the
+  points they were saved with, and the starting weights are today's.
+  A new weight counts from the next save of an asado.
+- **Retired options** no longer appear when adding an asado. Old
+  asados that used one keep it, marked "(retirado)", and can still be
+  edited.
+
+
+## [3.2.0] - 2026-12-17
+> **No migration in this release.** Deploy as usual: backup, `git pull`,
+> run the migrations (each one just says it's already applied), Reload.
+
+### Added
+- **Calculadora de Asado (#7).** Tell it how many men, women and
+  children are coming, plated lunch or picoteo, charcoal or gas, and
+  which meats, and it says how much to buy: kilos of meat split by
+  type, plus charcoal, bread, drinks, salads and salt. A result is a
+  link you can send to the group. It saves nothing and never touches
+  the points. Its numbers come from Corrales del Sur's public
+  calculator for now, and can be replaced with the group's own.
+- **Herramientas**, a new menu item: a page with the group's tools,
+  today the Calculadora.
+- **Your name in the menu is now a link to your own profile.**
+
+### Changed
+- **The menu is shorter**: "Base de Asados" now reads "Base" (the page
+  keeps its full name), and **Ubicaciones moved into Config**, as a
+  card under Mi Perfil. With Herramientas added, the menu still fits in
+  one row on any screen 1203px wide or more, including 1280px and
+  1366px laptops.
+- The home page's Calculadora button is gone; the calculator lives
+  under Herramientas.
+
+
 ## [3.1.0] - 2026-11-28
 > **Includes a migration: `migrate_add_fotos.py`.** On the server, run
 > it with the others **before** clicking Reload: the new code needs the

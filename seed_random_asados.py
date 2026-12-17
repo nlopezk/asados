@@ -39,11 +39,9 @@ import sys
 import random
 from datetime import date, timedelta
 
+import ajustes
 import asado_record
-from config import (
-    TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, SUPERFICIE_WEIGHTS, LOCAL_WEIGHTS,
-    ROL_WEIGHTS, CATEGORIAS_CON_DESPIECE, CORTES_VACUNO,
-)
+from config import CORTES_VACUNO
 
 from accounts import ACCOUNTS_DATABASE, GROUPS_DIR, connect_existing, find_group_by_slug, group_db_path
 
@@ -77,8 +75,16 @@ def seed_random_asados(group_slug, count):
     accounts_db = connect_existing(ACCOUNTS_DATABASE)
     try:
         group = find_group_by_slug(accounts_db, group_slug)
+        # The scoring settings (options and weights) live in accounts.db
+        # since the backoffice; one snapshot serves every asado below.
+        puntos = ajustes.cargar_puntos(accounts_db)
     finally:
         accounts_db.close()
+
+    def activas(variable):
+        # Only ACTIVE options, like the real form offers for a new asado
+        # (asado_record refuses a retired one).
+        return [c.nombre for c in puntos.de(variable, incluir_retiradas=False)]
     if group is None:
         print(f"Error: no group with slug '{group_slug}' (`python manage_groups.py list`).")
         return
@@ -97,12 +103,11 @@ def seed_random_asados(group_slug, count):
     for _ in range(count):
         # 1 to 3 Tipo de Carne per asado (minimum one, same rule the
         # real form enforces), no duplicates within the same asado.
-        tipo_carne_list = random.sample(
-            list(TIPO_CARNE_WEIGHTS.keys()), random.randint(1, 3)
-        )
-        coccion = random.choice(list(COCCION_WEIGHTS.keys()))
-        superficie = random.choice(list(SUPERFICIE_WEIGHTS.keys()))
-        local = random.choice(list(LOCAL_WEIGHTS.keys()))
+        tipos = activas("carne")
+        tipo_carne_list = random.sample(tipos, random.randint(1, min(3, len(tipos))))
+        coccion = random.choice(activas("coccion"))
+        superficie = random.choice(activas("superficie"))
+        local = random.choice(activas("local"))
 
         # Location is optional in the real form too, so leave it empty
         # about a third of the time rather than always filling it in.
@@ -115,7 +120,7 @@ def seed_random_asados(group_slug, count):
         # /cortes-related views have something to show. (asado_record
         # drops cuts for any other category anyway.)
         cortes = []
-        if any(tc in CATEGORIAS_CON_DESPIECE for tc in tipo_carne_list):
+        if any(tc in puntos.categorias_con_despiece for tc in tipo_carne_list):
             cortes = random.sample(list(CORTES_VACUNO), random.randint(0, 3))
 
         # Between 1 participant and everyone you have registered, each
@@ -138,11 +143,12 @@ def seed_random_asados(group_slug, count):
                 longitude=longitude,
                 people=random.randint(4, 20),
                 total_weight=round(random.uniform(2.0, 12.0), 1),
-                participants=[(uid, random.choice(list(ROL_WEIGHTS.keys()))) for uid in participant_ids],
+                participants=[(uid, random.choice(activas("rol"))) for uid in participant_ids],
             ),
             # Not a person: user_id None (activity_log.user_id allows
             # it), and a name that says plainly where the entry came from.
             asado_record.Actor(user_id=None, name="Datos de prueba (seed_random_asados.py)"),
+            puntos,
         )
         total_participations += len(participant_ids)
 
