@@ -729,6 +729,9 @@ yet, just one Flask app with a handful of routes:
   (`add_fotos_route`, POST), `/asado/<id>/fotos/<foto_id>/delete`
   (`delete_foto_route`, POST: uploader or admin) — the photo Galería;
   see "Fotos (#28)" below
+- `/wrapped` (`wrapped_page`) — "Brasa Wrapped": the June/December
+  summary as full-screen cards, open 30 days a year twice; redirects
+  home the rest of the time. See "Brasa Wrapped (#39)" below
 - `/cortes` (`cortes_page`) — "Cortes de Vacuno": a read-only
   reference list of the individual beef cuts, plus the non-beef icon
   legend. Touches no database at all (everything it shows comes from
@@ -1659,6 +1662,83 @@ computer) uploads the original; the signed incoming transformation
 - **Not built, on purpose**: choosing a cover, captions, private
   (signed) delivery URLs - a photo's URL is unguessable but public.
   Photos are not in `backup_db.py`'s backups (the ids are).
+
+### Brasa Wrapped (#39) — the June/December summary, as full-screen cards
+`wrapped.py` calculates everything (no Flask; tested directly in
+smoke-test section 16), `/wrapped` (`wrapped_page`) renders
+`templates/wrapped.html`, and `index()` adds a banner. Designed by
+Augusto with the committee in the issue; the decisions below are theirs
+and **not to change without asking**:
+
+- **Two Wrapped a year.** June = 1st semester (Jan 1–Jun 30), December =
+  the whole year. Each is visible **30 days, opening 7 days before its
+  period ends** (23 Jun–22 Jul, 24 Dec–22 Jan). `current_window()`
+  CALCULATES that from the period's last day; there's no list of dates.
+  In the first 7 days the range is "1 ene – hoy" and grows each visit.
+- **Live, no table, no migration.** Points are frozen in
+  `participations.points`, so a finished period's numbers are stable.
+  **Every query uses `ONLY_CONFIRMED`**, which now LIVES in
+  asado_record.py (app.py re-exports it): wrapped.py can't import app.py,
+  and a second copy of that text is exactly how a planned asado would
+  start counting. A test adds a planned asado and checks nothing moves,
+  proven to fail with the condition removed.
+- **Rankings by `SUM(points)`, ties SHARED (1, 2, 2, 4)**, compared at 2
+  decimals - #32's rule. `competition_ranks()` is a COPY of #32's; when
+  #32 or #38 is on main, import theirs and delete it (that's issue #14).
+  Tied winners are all named, up to 3 ("A, B, C y 7 más": test data had
+  ten cuts tied and the title became ten lines). Ties in the podium keep
+  their shared medal and step height.
+- **PRIVACY: never an address or coordinates.** People screenshot these
+  cards. A place counts only if `asados.location` equals (after strip())
+  the `address` of a saved place in `locations`, and only its `name` is
+  shown. `load_period()` builds that map; it's the only door a place
+  has onto a card. Tested: neither address string is in the page.
+- **A card with no data is `None` and is dropped** in `build()`; the
+  progress bars and "N de X" are built from what's left. < 3 confirmed
+  asados (`MIN_ASADOS`) = one "Todavía faltan asados" card and no
+  banner. A member with no asados in the period gets a closing card
+  instead of the personal ones.
+- **One clock per card.** wrapped.html's script runs ONE p (0→1, 1.8 s)
+  per card; every moving element derives its own slice of it from
+  `data-at`/`data-span`, and CSS reads `--p` (default 1 = final). So
+  numbers and bars can't disagree, leaving a card snaps it to final, and
+  "reduce motion", `?quieto=1` and no-JS all show the final state - the
+  HTML the server printed. Without JS the cards stack, fully drawn.
+- **Only the Boleta is shared, drawn by hand on a 1080×1920 `<canvas>`**,
+  no library. It's drawn from the SAME dict the page prints (`|tojson`),
+  after `document.fonts.load()` and the logo's `decode()`. The PNG is
+  made AHEAD, when the Boleta card shows: phones (Safari) only allow
+  `navigator.share()` straight from a tap, and drawing inside the tap
+  can lose that. Cancelling the share sheet (AbortError) does nothing;
+  no share sheet = download. Every FIGURE on the image (the total too)
+  is Libre Franklin Bold: canvas can't ask for Besley's lining digits,
+  and its old-style ones look uneven. The page itself keeps Besley.
+- **The yunta is counted by member id**, never by name: display names
+  aren't unique, and two "Tito"s would pool their asados. Ids become
+  names only at the end (`top_ids()`); tested with two same-name members.
+- **Numbers are formatted in Python** (`fmt_num`, "1.234,5") with a JS
+  twin for the count-up, not `toLocaleString()`: browsers disagree on
+  Spanish thousands grouping, and the page and image must match.
+- **`WRAPPED_HOY=YYYY-MM-DD`** pretends today for the Wrapped only, on a
+  PC only (ignored when `PYTHONANYWHERE_DOMAIN` is set), and the page
+  says "Fecha simulada". Tests don't use it: they replace
+  `wrapped.effective_today` (smoke_test's `wrapped_today()`), which also
+  works for the browser tests' server thread.
+- **`base.html` got four blocks** (`body_class`, `navbar`, `footer`,
+  `extra_head`) so wrapped.html can go full screen and load its own
+  stylesheet; every other page is unchanged.
+- **The page's styles live in `static/wrapped.css`**, loaded only by
+  wrapped.html (`extra_head`, same `?v={{ version }}` cache busting).
+  Only the home BANNER's rules stay in style.css. wrapped.css has no
+  `:root` and no hex; the smoke test's hex check covers every
+  `static/*.css`, not just style.css.
+- **Only BRAND.md's type tokens**: the big numbers are `--text-3xl`
+  (40px Besley Black), their units `--text-l` (18px Besley Bold). No
+  Wrapped-only size tokens.
+- **Mind the colours**: Cuero only on Burdeo/Nogal cards; the medals are
+  Cuero (1st, Nogal digit), Gris Ceniza (2nd) and Cobre (3rd, Pergamino
+  digit); see-through tints are `color-mix()` of brand colours
+  (`--wrapped-step`, `--wrapped-bar-muted`), never new hex.
 
 ### Edit/delete permissions, and the shared create/edit form
 Any logged-in user can edit any asado (not just their own) — this was

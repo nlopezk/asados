@@ -3520,6 +3520,84 @@ body > main {
 }
 
 /* =====================================================================
+   BRASA WRAPPED (issue #39) - the HOME PAGE's banner only.
+   Everything for the /wrapped page itself lives in static/wrapped.css,
+   which only wrapped.html loads: no other page pays for ~800 lines it
+   never uses. The banner (and the "Fecha simulada" sticker it shares
+   with /wrapped) is on the home page, so it stays here.
+   Placed BEFORE the touch/phone section on purpose: that section has
+   the last word for phones.
+   ===================================================================== */
+
+/* --- The home page banner ------------------------------------------- */
+.wrapped-banner {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    border-radius: var(--radius-m);
+    padding: 20px 20px 22px;
+    margin: 0 0 24px 0;
+}
+
+.wrapped-banner-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-highlight-on-accent);   /* Cuero on Burdeo, 6.4:1 */
+    margin: 0 0 6px 0;
+}
+
+.wrapped-banner .wrapped-banner-title {
+    font-weight: 800;
+    font-size: var(--text-2xl);
+    line-height: 1.15;
+    color: var(--color-on-accent);
+    margin: 0 0 6px 0;
+}
+
+.wrapped-banner-text {
+    margin: 0 0 16px 0;
+}
+
+/* Pergamino button, Burdeo text (9.8:1). Repeats :visited like every
+   link-styled component here (CLAUDE.md: a:visited would win otherwise). */
+.wrapped-banner-button,
+.wrapped-banner-button:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: var(--radius-s);
+    background: var(--color-on-accent);
+    color: var(--color-accent);
+    font-weight: 700;
+    font-size: var(--text-m);
+    text-decoration: none;
+}
+
+.wrapped-banner-button:hover {
+    background: var(--brasa-papel);
+    color: var(--color-accent);
+    text-decoration: none;
+}
+
+/* "Fecha simulada: ..." - only on a PC with WRAPPED_HOY set. Papel with
+   Nogal text and a dashed edge, so it reads as a sticker on top of the
+   design rather than part of it. */
+.wrapped-simulated {
+    display: inline-block;
+    background: var(--brasa-papel);
+    color: var(--color-text);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    padding: 2px 10px;
+    margin: 0 0 10px 0;
+    font-size: var(--text-xs);
+    font-weight: 700;
+}
+
+/* =====================================================================
    CALCULADORA DE ASADO - templates/calculadora.html, calculadora.py
    Form and result side by side on a computer, stacked on a phone, with
    flex + flex-wrap and no media query (the app's usual pattern). Every

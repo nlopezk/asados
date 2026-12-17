@@ -45,6 +45,7 @@ from activity_log import now_timestamp
 import asado_record
 from asado_record import parse_decimal
 import fotos                        # asado photos on Cloudinary (issue #28) - see fotos.py
+import wrapped                      # the June/December "Brasa Wrapped" (issue #39) - see wrapped.py
 import calculadora                  # the Calculadora de Asado (how much to buy) - see calculadora.py
 from accounts import (
     connect_existing, group_db_path, find_account_by_username, resolve_membership,
@@ -130,7 +131,9 @@ SEMESTRES = [
 # profile's history) show planned ones too, with their label, and so
 # deliberately don't use it. A hard-coded literal, never built from
 # anything submitted, so it's safe to paste into SQL.
-ONLY_CONFIRMED = "asados.status = 'confirmado'"
+# Defined in asado_record.py since the Wrapped (#39), so modules that
+# can't import app.py share the exact same text; same value as before.
+ONLY_CONFIRMED = asado_record.ONLY_CONFIRMED
 
 RESUMEN_SORT_COLUMNS = {
     "usuario": "users.name",
@@ -1779,8 +1782,16 @@ def index():
         ).fetchall()
     ]
 
+    # The Wrapped banner (issue #39): only while a Wrapped window is open
+    # AND the group has enough asados in it; None otherwise, and the
+    # template then renders nothing at all. See wrapped.banner().
+    wrapped_today, wrapped_simulated = wrapped.effective_today()
+    wrapped_banner = wrapped.banner(db, wrapped.current_window(wrapped_today), wrapped_today)
+
     return render_template(
         "index.html",
+        wrapped_banner=wrapped_banner,
+        wrapped_simulated=wrapped_today.isoformat() if wrapped_simulated else None,
         asados=asados_with_participants,
         registered_users=registered_users,
         available_years=available_years,
@@ -1804,6 +1815,56 @@ def index():
         # ?error= pattern used by config.html and base_asados.html.
         success=request.args.get("success"),
         error=request.args.get("error"),
+        # A neutral notice - neither a success nor an error. Used by
+        # /wrapped outside its window ("El Wrapped vuelve el ...").
+        # Printed through Jinja's autoescaping like the two above.
+        info=request.args.get("info"),
+    )
+
+
+@app.route("/wrapped")
+@login_required
+def wrapped_page():
+    """
+    "Brasa Wrapped" (issue #39): the group's half year (June) or year
+    (December) as full-screen cards, then the logged-in member's own.
+    Everything is CALCULATED in wrapped.py (live, no table); this route
+    only decides whether there's a Wrapped today and renders it.
+
+    Outside the 30-day window there's nothing to show, so it sends the
+    member home with a notice saying when it's back - never an error
+    page. ?s=N opens on card N and ?quieto=1 turns the animations off
+    (for testing and screenshots); neither changes any number.
+    """
+    today, simulated = wrapped.effective_today()
+    window = wrapped.current_window(today)
+    if window is None:
+        message = f"El Wrapped vuelve el {wrapped.fmt_day(wrapped.next_opening(today))}."
+        if simulated:
+            message += f" (Fecha simulada: {today.isoformat()})"
+        return redirect(url_for("index", info=message))
+
+    group = current_group()
+    deck = wrapped.build(get_db(), window, today, g.user_id, g.name, group["slug"], group["name"])
+
+    # ?s= is 1-based and clamped to the cards that exist; anything that
+    # isn't a number just starts at the first card.
+    try:
+        start = int(request.args.get("s", "1"))
+    except ValueError:
+        start = 1
+    start = min(max(start, 1), len(deck["cards"]))
+
+    return render_template(
+        "wrapped.html",
+        window=window,
+        deck=deck,
+        start=start,
+        still=request.args.get("quieto") == "1",
+        # Numbers are formatted by wrapped.py's one function, so the page
+        # and the Boleta image print them identically ("1.234,5").
+        fmt=wrapped.fmt_num,
+        simulated=today.isoformat() if simulated else None,
     )
 
 
