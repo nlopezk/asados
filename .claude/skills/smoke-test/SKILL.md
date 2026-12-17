@@ -81,8 +81,8 @@ loudly if one changed**. If that last check ever fails, stop everything and look
     planned asado changing nothing, no address ever on the page, a dropped card
     re-numbering the deck, markup in a name escaped, < 3 asados, the yunta counted by
     member id (two members with the same name), wrapped.css loaded only on /wrapped with
-    `?v=`, and the redirect out of season. (Numbered 16: the Perfil PR #38 brings its own 15.) With `--browser`
-    (16b): "reduce motion" shows final values at once, the Boleta is a real 1080x1920
+    `?v=`, and the redirect out of season. (Section 17.) With `--browser`
+    (17b): "reduce motion" shows final values at once, the Boleta is a real 1080x1920
     PNG (saved next to the screenshots), tap/arrow navigation, nothing past the edge
     at 320px, and no script runs from a display name on any card.
 
