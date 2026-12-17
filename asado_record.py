@@ -93,6 +93,16 @@ ESTADO_LABELS = {
     CONFIRMADO: "Confirmado",
 }
 
+# "Only asados that count", as a SQL condition: every query that ADDS UP
+# points or counts asados must include it (see ONLY_CONFIRMED in app.py,
+# which re-exports this, for the full rule and where it's used). It lives
+# HERE, not only in app.py, so modules that must never import app
+# (wrapped.py, issue #39) use the very same text instead of a second
+# copy that could drift. A hard-coded literal, never built from anything
+# submitted, so it's safe to paste into SQL. It names the table as
+# "asados", so the query must use that name (no alias) for it.
+ONLY_CONFIRMED = f"asados.status = '{CONFIRMADO}'"
+
 # WHOSE "today"? The group's, not the server's. PythonAnywhere's clock is
 # UTC, which in Chile is already "tomorrow" from 20:00/21:00 - an asado
 # could be confirmed hours before it starts. Every group is in Chile

@@ -53,7 +53,12 @@
          forward with zero extra steps. -->
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ version }}">
 </head>
-<body>
+{# body_class / navbar / footer are blocks so a full-screen page can
+   leave the chrome out: only wrapped.html (issue #39) does, to show its
+   cards edge to edge like a phone story. Every other page inherits all
+   three unchanged. #}
+<body class="{% block body_class %}{% endblock %}">
+    {% block navbar %}
     <!-- CURRENT-SECTION HIGHLIGHT: request.endpoint is Flask's name for
          whichever view function is handling THIS request (e.g.
          "new_asado", "resumen_page") — Flask injects the "request"
@@ -175,6 +180,7 @@
         }
     </script>
     {% endif %}
+    {% endblock %}
 
     <!-- container_extra_class lets a page opt into the wider layout
          (see .container-wide in style.css) — only base_asados.html and
@@ -197,6 +203,7 @@
          INTO the header, as BRAND.md's header pattern asks, with a width
          cap (.nav-group-name) that keeps the breakpoint measurable - so
          the footer now names the app instead. -->
+    {% block footer %}
     <footer class="app-footer">
         {# One line: the app's name and version. The separator is drawn
            by CSS (.app-footer-meta) BETWEEN items, so nothing can leave a
@@ -209,5 +216,6 @@
            card's epigraph, and it shouldn't appear twice on one screen. #}
         {% if g.username %}<span class="app-footer-quote">“Soñás la hoguera donde siempre sos la leña” — Indio, 1949-2026</span>{% endif %}
     </footer>
+    {% endblock %}
 </body>
 </html>

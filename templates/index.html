@@ -14,6 +14,14 @@
 {% if error %}
     <p class="error-message">{{ error }}</p>
 {% endif %}
+{% if info %}
+    {# A neutral notice (neither success nor error), e.g. "El Wrapped
+       vuelve el 23 de junio" when /wrapped is visited out of season. #}
+    <div class="estado-notice">
+        {{ icon("calendar") }}
+        <p>{{ info }}</p>
+    </div>
+{% endif %}
 
 {# Planned asados whose date has come and that nobody has confirmed
    (issue #17): they earn nothing until someone does, and nothing
@@ -30,6 +38,21 @@
             {% endfor %}
         </p>
     </div>
+{% endif %}
+
+{# BRASA WRAPPED banner (issue #39). Only exists while a Wrapped window
+   is open and the group has at least wrapped.MIN_ASADOS asados in it -
+   app.py passes None otherwise, and then there is no banner at all. A
+   Burdeo card: Cuero label (Cuero only ever on Burdeo or Nogal), a
+   Pergamino title, and a Pergamino button with Burdeo text. #}
+{% if wrapped_banner %}
+    <section class="wrapped-banner" aria-labelledby="wrapped-banner-title">
+        {% if wrapped_simulated %}<p class="wrapped-simulated">Fecha simulada: {{ wrapped_simulated }}</p>{% endif %}
+        <p class="wrapped-banner-label">Disponible hasta el {{ wrapped_banner.closes }}</p>
+        <h2 class="wrapped-banner-title" id="wrapped-banner-title">Tu {{ wrapped_banner.noun }} en Brasa ya está listo</h2>
+        <p class="wrapped-banner-text">{{ wrapped_banner.count }} asados, un podio y tu boleta del {{ wrapped_banner.noun }}. Dura dos minutos.</p>
+        <a class="wrapped-banner-button" href="{{ url_for('wrapped_page') }}">Ver mi Wrapped {{ icon("chevron-right") }}</a>
+    </section>
 {% endif %}
 
 <!-- "RESUMEN DEL GRUPO" — a compact, friendly strip of "who's playing"

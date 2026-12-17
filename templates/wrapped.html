@@ -1,0 +1,629 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{#
+wrapped.html - "Brasa Wrapped" (issue #39).
+
+A stack of full-screen cards, like a phone "story". Everything it shows
+comes from wrapped.build() (wrapped.py) as deck.cards, already in order
+and already WITHOUT the cards that had nothing to show - so this file
+never decides whether a card exists, it only draws the ones it gets.
+
+WITHOUT JavaScript the cards simply sit one under another, fully drawn
+(that's the default CSS). The script at the bottom adds .wrapped-js,
+which shows one card at a time and turns on navigation and animation.
+
+THE ANIMATION RULE: one clock per card. When a card comes in, a single
+progress value p runs 0 -> 1 over ~1.8 s, and EVERYTHING that moves on
+that card is derived from that same p (each element with data-at = when
+it starts, data-span = how long it takes, both as fractions of p). So a
+counted number and its bar can never disagree, and leaving a card early
+just snaps it to p = 1, its final state. The final values are what the
+server already printed, which is also exactly what you get with
+"reduce motion", with ?quieto=1, or with no JavaScript at all.
+
+SAFETY: every name and text from the database goes through Jinja's
+autoescaping here, or through textContent / the canvas's fillText in
+the script. No innerHTML, no |safe. The Boleta's data reaches the
+script as JSON via |tojson, which escapes <, > and & so it can't close
+its own <script> tag.
+
+fmt(value, decimals) is wrapped.fmt_num, passed in by the route, so the
+page and the canvas image print numbers identically ("1.234,5").
+#}
+{% block title %}{{ window.title }}{% endblock %}
+{% block body_class %}wrapped-body{% endblock %}
+{% block navbar %}{% endblock %}
+{% block footer %}{% endblock %}
+{% block container_extra_class %}container-wrapped{% endblock %}
+
+{% block content %}
+{% set noun = window.noun %}
+{% set total_cards = deck.cards|length %}
+<div class="wrapped" id="wrapped" data-start="{{ start }}" data-still="{{ 1 if still else 0 }}">
+    <div class="wrapped-top">
+        {# One segment per card. Decorative: the "N de X" counter below is
+           what a screen reader hears. #}
+        <div class="wrapped-progress" aria-hidden="true">
+            {% for c in deck.cards %}<span class="wrapped-seg"></span>{% endfor %}
+        </div>
+        <a class="wrapped-close" href="{{ url_for('index') }}">{{ icon("x", label="Cerrar el Wrapped") }}</a>
+    </div>
+    {% if simulated %}
+        <p class="wrapped-simulated">Fecha simulada: {{ simulated }}</p>
+    {% endif %}
+
+    <div class="wrapped-stage" id="wrapped-stage">
+    {% for c in deck.cards %}
+        {% set d = c.data %}
+        <section class="wrapped-card wrapped-bg-{{ c.bg }} wrapped-card-{{ c.id }}"
+                 data-card="{{ c.id }}" data-bg="{{ c.bg }}"
+                 aria-label="Tarjeta {{ loop.index }} de {{ total_cards }}">
+            <div class="wrapped-card-inner">
+
+            {% if c.id == "portada" %}
+                <img class="wrapped-logo w-fade" data-at="0" data-span="0.35"
+                     src="{{ url_for('static', filename='brand/brasa-logo-cuero.svg') }}" alt="Brasa" width="200" height="200">
+                <p class="wrapped-label w-fade" data-at="0.15">{{ window.title }} · {{ d.group_name }}</p>
+                <h1 class="wrapped-title w-rise" data-at="0.25" data-span="0.35">Un {{ noun }} a las brasas</h1>
+                <p class="wrapped-lede w-fade" data-at="0.45">Lo que cocinamos, quién mandó en la parrilla y cómo te fue a ti.</p>
+                <p class="wrapped-meta w-fade" data-at="0.55">{{ d.range }}</p>
+
+            {% elif c.id == "numeros" %}
+                {# A SENTENCE with big numbers, not dashboard tiles (a decision
+                   in the issue). Each number+unit row may wrap (flex-wrap),
+                   so a long number never runs off a narrow screen. #}
+                <p class="wrapped-label w-fade" data-at="0">El {{ noun }} en números</p>
+                {% set blocks = [("Este " ~ noun ~ " prendimos la parrilla", d.count, 0, "vez" if d.count == 1 else "veces")] %}
+                {% if d.kg %}{% set blocks = blocks + [("asamos", d.kg, 0, "kg de carne")] %}{% endif %}
+                {% if d.platos %}{% set blocks = blocks + [("y servimos", d.platos, 0, "plato" if d.platos == 1 else "platos")] %}{% endif %}
+                {% for lead, value, decimals, unit in blocks %}
+                    {% set at = 0.05 + loop.index0 * 0.25 %}
+                    <div class="wrapped-stat w-fade" data-at="{{ at }}" data-span="0.15">
+                        <p class="wrapped-stat-lead">{{ lead }}</p>
+                        <p class="wrapped-stat-row">
+                            <span class="wrapped-stat-num" data-at="{{ at }}" data-span="0.3"
+                                  data-count-to="{{ value }}" data-decimals="{{ decimals }}">{{ fmt(value, decimals) }}</span>
+                            <span class="wrapped-stat-unit">{{ unit }}</span>
+                        </p>
+                    </div>
+                {% endfor %}
+                <p class="wrapped-closing w-fade" data-at="0.85" data-span="0.15">
+                    Un asado cada <strong>{{ fmt(d.every_days, 1) }} días</strong>.
+                    {% if d.fotos %}Y quedaron <strong>{{ fmt(d.fotos) }} {{ "foto" if d.fotos == 1 else "fotos" }}</strong> para el recuerdo.{% endif %}
+                </p>
+
+            {% elif c.id == "podio" %}
+                <p class="wrapped-label w-fade" data-at="0">Asador del {{ noun }}</p>
+                <h2 class="wrapped-headline w-rise" data-at="0.05">{{ d.leader_names }}</h2>
+                <p class="wrapped-lede w-fade" data-at="0.12">
+                    {{ fmt(d.points, 1) }} puntos {{ "cada uno" if d.tied else "en el " ~ noun }}. Nadie sumó más.
+                </p>
+                {# Displayed 2-1-3; the 3rd rises first, then the 2nd, then the
+                   1st (slot order 0,1,2 = 2nd,1st,3rd -> starts .4/.6/.2).
+                   Medal colour follows the SHARED place, so two people tied
+                   for first both get the Cuero medal. #}
+                <ol class="wrapped-podium" aria-label="Podio">
+                    {% for e in d.podium %}
+                        {% set at = [0.4, 0.6, 0.2][loop.index0] %}
+                        <li class="wrapped-podium-slot wrapped-podium-rank-{{ e.medal }}">
+                            <span class="wrapped-podium-name w-fade" data-at="{{ at }}">{{ e.name }}</span>
+                            <span class="wrapped-podium-points" data-at="{{ at }}" data-span="0.3"
+                                  data-count-to="{{ e.points }}" data-decimals="1">{{ fmt(e.points, 1) }}</span>
+                            <span class="wrapped-podium-step w-rise-step" data-at="{{ at }}" data-span="0.25">
+                                <span class="wrapped-medal wrapped-medal-{{ e.medal }}">{{ e.rank }}°</span>
+                            </span>
+                        </li>
+                    {% endfor %}
+                </ol>
+
+            {% elif c.id == "corte" %}
+                <p class="wrapped-label w-fade" data-at="0">{{ "Corte" if d.kind == "corte" else "Carne" }} del {{ noun }}</p>
+                <h2 class="wrapped-headline w-rise" data-at="0.05">{{ d.names }}</h2>
+                <p class="wrapped-lede w-fade" data-at="0.12">{{ "Cada uno estuvo" if d.tied else "Estuvo" }} en {{ d.count }} de nuestros {{ d.total }} asados.</p>
+                <ul class="wrapped-hbars">
+                    {% for b in d.bars %}
+                        {% set at = 0.2 + loop.index0 * 0.15 %}
+                        <li class="wrapped-hbar">
+                            <span class="wrapped-hbar-text"><span>{{ b.name }}</span><span>{{ b.count }} {{ "asado" if b.count == 1 else "asados" }}</span></span>
+                            <span class="wrapped-hbar-track"><span class="wrapped-hbar-fill w-grow-x" data-at="{{ at }}" style="--fill: {{ b.fill }}"></span></span>
+                        </li>
+                    {% endfor %}
+                </ul>
+
+            {% elif c.id == "mes" %}
+                <p class="wrapped-label w-fade" data-at="0">El mes con más asados</p>
+                <h2 class="wrapped-headline w-rise" data-at="0.05">{{ d.names }}</h2>
+                <p class="wrapped-lede w-fade" data-at="0.12">{{ d.count }} {{ "asado" if d.count == 1 else "asados" }} en {{ "cada uno" if d.tied else "un mes" }}.</p>
+                {# Plain HTML/CSS bars, no chart library: one per month, grown
+                   in month order; each month's number appears as its bar
+                   finishes. The top month is Cuero (allowed: this card is
+                   Nogal), the rest translucent Ceniza. #}
+                {% set n = d.bars|length %}
+                <ol class="wrapped-vbars" aria-label="Asados por mes">
+                    {% for b in d.bars %}
+                        {% set at = 0.15 + loop.index0 * (0.7 / n) %}
+                        <li class="wrapped-vbar {{ 'wrapped-vbar-max' if b.max }}">
+                            <span class="wrapped-vbar-value w-fade" data-at="{{ at + 0.7 / n }}" data-span="0.05">{{ b.count if b.count else "" }}</span>
+                            <span class="wrapped-vbar-track"><span class="wrapped-vbar-fill w-grow-y" data-at="{{ at }}" data-span="{{ 0.7 / n }}" style="--fill: {{ b.fill }}"></span></span>
+                            <span class="wrapped-vbar-label">{{ b.label }}<span class="visually-hidden">: {{ b.count }}</span></span>
+                        </li>
+                    {% endfor %}
+                </ol>
+
+            {% elif c.id == "racha" %}
+                <p class="wrapped-label w-fade" data-at="0">La racha más larga</p>
+                <h2 class="wrapped-headline">
+                    <span data-at="0" data-span="0.55" data-count-to="{{ d.weeks }}" data-decimals="0">{{ d.weeks }}</span>
+                    {{ "semana seguida" if d.weeks == 1 else "semanas seguidas" }}
+                </h2>
+                <p class="wrapped-lede w-fade" data-at="0.05">
+                    {% if d.weeks == 1 %}La semana del {{ d.from }}.{% else %}Del {{ d.from }} al {{ d.to }}, cada semana hubo asado.{% endif %}
+                </p>
+                {% set n = d.chips|length %}
+                <ul class="wrapped-chips">
+                    {% for chip in d.chips %}
+                        <li class="wrapped-chip w-light" data-at="{{ loop.index0 * (0.55 / n) }}" data-span="0.08">{{ chip.label }}</li>
+                    {% endfor %}
+                </ul>
+                {% if d.record %}
+                    <div class="wrapped-record w-rise" data-at="0.7">
+                        <p class="wrapped-label">Récord · Asado más grande</p>
+                        <p class="wrapped-record-name">{{ d.record.nombre }}</p>
+                        <p class="wrapped-record-meta">
+                            {{ d.record.date }}{% if d.record.people %} · {{ d.record.people }} {{ "persona" if d.record.people == 1 else "personas" }}{% endif %}{% if d.record.kg %} · {{ d.record.kg }} kg{% endif %}
+                        </p>
+                    </div>
+                {% endif %}
+
+            {% elif c.id == "lugar" %}
+                {# Only SAVED places, by their saved name - never an address
+                   (wrapped.load_period() is the only way a place gets here). #}
+                <p class="wrapped-label w-fade" data-at="0">Lugar del {{ noun }}</p>
+                <h2 class="wrapped-headline w-rise" data-at="0.05">{{ d.names }}</h2>
+                <p class="wrapped-lede w-fade" data-at="0.12">{{ "En cada uno hicimos" if d.tied else "Ahí hicimos" }} {{ d.count }} {{ "asado" if d.count == 1 else "asados" }}.</p>
+                <ol class="wrapped-places">
+                    {% for place in d.list %}
+                        <li class="wrapped-place w-rise" data-at="{{ 0.2 + loop.index0 * 0.2 }}">
+                            <span class="wrapped-place-rank">{{ loop.index }}</span>
+                            <span class="wrapped-place-name">{{ place.name }}</span>
+                            <span class="wrapped-place-count">{{ place.count }} {{ "asado" if place.count == 1 else "asados" }}</span>
+                        </li>
+                    {% endfor %}
+                </ol>
+
+            {% elif c.id == "transicion" %}
+                <img class="wrapped-isotipo w-fade" data-at="0" data-span="0.35"
+                     src="{{ url_for('static', filename='brand/brasa-isotipo-cuero.svg') }}" alt="" width="62" height="64">
+                <h2 class="wrapped-title w-rise" data-at="0.2">Y ahora, tu {{ noun }}, {{ d.name }}</h2>
+                <p class="wrapped-lede w-fade" data-at="0.45">Estas tarjetas solo las ves tú.</p>
+
+            {% elif c.id == "tu_ano" %}
+                {# A profile, not a dashboard: who you are, where you finished,
+                   then a plain list of facts with icons. #}
+                <div class="wrapped-me w-fade" data-at="0">
+                    <span class="wrapped-avatar" style="background-color: {{ user_color(g.user_id) }}" aria-hidden="true">{{ d.initial }}</span>
+                    <span>
+                        <span class="wrapped-me-name">{{ d.name }}</span>
+                        <span class="wrapped-me-sub">Tu {{ window.label }}</span>
+                    </span>
+                </div>
+                <div class="wrapped-position w-fade" data-at="0.1">
+                    {# Counts DOWN from last place to the real one: "5° ... 2°". #}
+                    <span class="wrapped-position-rank" data-at="0.15" data-span="0.4"
+                          data-rank-from="{{ d.rank_from }}" data-rank-to="{{ d.rank }}">{{ d.rank }}°</span>
+                    <p class="wrapped-position-text">
+                        {% if d.rank == 1 and not d.tied_with %}
+                            Nadie sumó más que tú este {{ noun }}.
+                        {% elif d.rank == 1 %}
+                            Terminaste primero, en empate con {{ d.tied_with }}. La cima es compartida.
+                        {% else %}
+                            Terminaste {{ d.ordinal }}{% if d.tied_with %}, en empate con {{ d.tied_with }},{% endif %}
+                            a {{ d.gap }} puntos de {{ d.leaders }}. El próximo {{ noun }} es revancha.
+                        {% endif %}
+                    </p>
+                </div>
+                <ul class="wrapped-facts">
+                    <li class="wrapped-fact w-fade" data-at="0.45">
+                        <span class="wrapped-fact-icon">{{ icon("calendar") }}</span>
+                        <span>Fuiste a <strong>{{ d.asados }}</strong> de los {{ d.total }} asados</span>
+                    </li>
+                    <li class="wrapped-fact w-fade" data-at="0.55">
+                        <span class="wrapped-fact-icon">{{ icon("flame") }}</span>
+                        <span><strong>{{ d.star_count }} {{ "vez" if d.star_count == 1 else "veces" }} {{ d.star_role|lower }}</strong>, tu rol estrella</span>
+                    </li>
+                    {% if d.place %}
+                    <li class="wrapped-fact w-fade" data-at="0.65">
+                        <span class="wrapped-fact-icon">{{ icon("map-pin") }}</span>
+                        <span>Tu lugar: <strong>{{ d.place }}</strong>, {{ d.place_count }} {{ "asado" if d.place_count == 1 else "asados" }}</span>
+                    </li>
+                    {% endif %}
+                    {% if d.cut %}
+                    <li class="wrapped-fact w-fade" data-at="0.75">
+                        <span class="wrapped-fact-icon">{{ icon("beef") }}</span>
+                        <span>Tu corte: <strong>{{ d.cut }}</strong></span>
+                    </li>
+                    {% endif %}
+                    {% if d.yunta %}
+                    <li class="wrapped-fact w-fade" data-at="0.85">
+                        <span class="wrapped-fact-icon">{{ icon("users") }}</span>
+                        <span>Tu yunta: <strong>{{ d.yunta }}</strong>, {{ d.together }} {{ "asado" if d.together == 1 else "asados" }} juntos</span>
+                    </li>
+                    {% endif %}
+                </ul>
+
+            {% elif c.id == "boleta" %}
+                {# The receipt on screen. The SAME dict is drawn on the canvas
+                   by drawBoleta() below - see the JSON script tag. Lines
+                   "print" one by one, the total counts, and only then do
+                   the two buttons appear. #}
+                <div class="wrapped-receipt">
+                    <img class="wrapped-receipt-logo w-fade" data-at="0"
+                         src="{{ url_for('static', filename='brand/brasa-isotipo-burdeo.svg') }}" alt="" width="39" height="40">
+                    <p class="wrapped-receipt-title w-print" data-at="0.04">{{ d.title }}</p>
+                    <p class="wrapped-receipt-client w-print" data-at="0.08">Cliente: <strong>{{ d.client }}</strong></p>
+                    <hr class="wrapped-receipt-rule">
+                    <dl class="wrapped-receipt-rows">
+                        {% for label, value in d.rows %}
+                            <div class="wrapped-receipt-row w-print" data-at="{{ 0.14 + loop.index0 * 0.08 }}" data-span="0.08">
+                                <dt>{{ label }}</dt><dd>{{ value }}</dd>
+                            </div>
+                        {% endfor %}
+                    </dl>
+                    <hr class="wrapped-receipt-rule">
+                    <div class="wrapped-receipt-total w-print" data-at="0.66" data-span="0.06">
+                        <span>{{ d.total_label }}</span>
+                        <span class="wrapped-receipt-total-num" data-at="0.66" data-span="0.2"
+                              data-count-to="{{ d.total_value }}" data-decimals="1">{{ d.total }}</span>
+                    </div>
+                    <p class="wrapped-receipt-foot w-print" data-at="0.86" data-span="0.05">Cód. autorización {{ d.code }} · {{ d.thanks }}</p>
+                </div>
+                <div class="wrapped-share w-fade" data-at="0.92" data-span="0.08">
+                    <button type="button" class="wrapped-btn wrapped-btn-solid" id="wrapped-share">{{ icon("share-2") }}Compartir</button>
+                    <button type="button" class="wrapped-btn wrapped-btn-outline" id="wrapped-download">{{ icon("download") }}Descargar</button>
+                </div>
+                <script type="application/json" id="wrapped-boleta-data"
+                        data-logo="{{ url_for('static', filename='brand/brasa-isotipo-burdeo.svg') }}">{{ d|tojson }}</script>
+
+            {% elif c.id == "sin_parrilla" %}
+                <img class="wrapped-isotipo w-fade" data-at="0" src="{{ url_for('static', filename='brand/brasa-isotipo-cuero.svg') }}" alt="" width="62" height="64">
+                <h2 class="wrapped-title w-rise" data-at="0.15">Este {{ noun }} no te tocó parrilla.</h2>
+                <p class="wrapped-lede w-fade" data-at="0.35">El próximo te esperamos.</p>
+
+            {% elif c.id == "pocos" %}
+                <img class="wrapped-isotipo" src="{{ url_for('static', filename='brand/brasa-isotipo-cuero.svg') }}" alt="" width="62" height="64">
+                <p class="wrapped-label">{{ window.title }}</p>
+                <h2 class="wrapped-title">Todavía faltan asados para tu Wrapped</h2>
+                <p class="wrapped-lede">
+                    Van {{ d.count }} {{ "asado confirmado" if d.count == 1 else "asados confirmados" }} este {{ noun }};
+                    el Wrapped necesita al menos {{ d.needed }}.
+                </p>
+            {% endif %}
+
+            </div>
+        </section>
+    {% endfor %}
+    </div>
+
+    <div class="wrapped-bottom">
+        <button type="button" class="wrapped-nav" id="wrapped-prev">{{ icon("chevron-left", label="Tarjeta anterior") }}</button>
+        <p class="wrapped-counter" id="wrapped-counter" aria-live="polite">{{ start }} de {{ total_cards }}</p>
+        <button type="button" class="wrapped-nav" id="wrapped-next">{{ icon("chevron-right", label="Tarjeta siguiente") }}</button>
+    </div>
+</div>
+
+<script>
+(function () {
+    "use strict";
+    var root = document.getElementById("wrapped");
+    if (!root) return;
+    var stage = document.getElementById("wrapped-stage");
+    var cards = Array.prototype.slice.call(root.querySelectorAll(".wrapped-card"));
+    var segs = Array.prototype.slice.call(root.querySelectorAll(".wrapped-seg"));
+    var counter = document.getElementById("wrapped-counter");
+    // "Reduce motion" (an accessibility setting on the phone/computer)
+    // or ?quieto=1: nothing moves, every card appears in its final state.
+    var still = root.dataset.still === "1" ||
+        (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    var DURATION = 1800;   // ms: one card's clock, p from 0 to 1
+    var current = -1;
+    var frame = null;
+
+    // From here on the page is a "story": one card at a time.
+    root.classList.add("wrapped-js");
+    document.body.classList.add("wrapped-body-js");
+
+    // Twin of wrapped.fmt_num() in Python: thousands with ".", decimals
+    // with ",". Written by hand rather than toLocaleString() because
+    // browsers disagree on Spanish grouping ("1234" vs "1.234"), and the
+    // count-up must end on exactly what the server printed.
+    function fmt(value, decimals) {
+        var parts = Math.abs(value).toFixed(decimals).split(".");
+        parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        return (value < 0 ? "-" : "") + parts.join(",");
+    }
+
+    // Starts fast, lands softly - for counting and growing.
+    function ease(t) { return 1 - Math.pow(1 - t, 3); }
+
+    // Draws one card at clock value p (0..1). Every moving element reads
+    // its own share of the SAME p: local = how far through its own
+    // [data-at, data-at + data-span] slice p is. CSS turns --p into
+    // opacity / position / bar length; numbers are written as text.
+    function render(card, p) {
+        var els = card.querySelectorAll("[data-at]");
+        for (var i = 0; i < els.length; i++) {
+            var el = els[i];
+            var at = parseFloat(el.dataset.at) || 0;
+            var span = parseFloat(el.dataset.span || "0.3");
+            var local = p >= 1 ? 1 : ease(Math.min(1, Math.max(0, (p - at) / span)));
+            el.style.setProperty("--p", local);
+            if (el.dataset.countTo !== undefined) {
+                el.textContent = fmt(parseFloat(el.dataset.countTo) * local, parseInt(el.dataset.decimals || "0", 10));
+            }
+            if (el.dataset.rankFrom !== undefined) {
+                var from = parseInt(el.dataset.rankFrom, 10), to = parseInt(el.dataset.rankTo, 10);
+                el.textContent = Math.round(from - (from - to) * local) + "°";
+            }
+        }
+    }
+
+    function show(index) {
+        if (index < 0 || index >= cards.length || index === current) return;
+        if (frame) { cancelAnimationFrame(frame); frame = null; }
+        // Leaving a card mid-animation leaves it in its FINAL state.
+        if (current >= 0) render(cards[current], 1);
+        current = index;
+        var card = cards[index];
+        cards.forEach(function (c, i) {
+            c.classList.toggle("is-active", i === index);
+            c.setAttribute("aria-hidden", i === index ? "false" : "true");
+        });
+        segs.forEach(function (s, i) { s.classList.toggle("is-done", i <= index); });
+        counter.textContent = (index + 1) + " de " + cards.length;
+        // The page behind the phone-width column follows the card's
+        // colour (a short CSS transition), and the top bar/counter switch
+        // to dark ink on the light Pergamino cards.
+        document.body.dataset.wrappedBg = card.dataset.bg;
+        root.dataset.tone = card.dataset.bg === "pergamino" ? "light" : "dark";
+        // Keep ?s= in the address bar in step, so a reload (or a shared
+        // screenshot URL) returns to the same card. Other params stay.
+        var url = new URL(window.location.href);
+        url.searchParams.set("s", index + 1);
+        history.replaceState(null, "", url);
+        if (card.dataset.card === "boleta") prepareBoleta();
+
+        if (still) { render(card, 1); return; }
+        render(card, 0);
+        var t0 = null;
+        function tick(now) {
+            if (t0 === null) t0 = now;
+            var p = Math.min(1, (now - t0) / DURATION);
+            render(card, p);
+            frame = p < 1 ? requestAnimationFrame(tick) : null;
+        }
+        frame = requestAnimationFrame(tick);
+    }
+
+    // --- Navigation: tap zones, buttons, keys, swipe -------------------
+    // Right 65% of the card = next, left 35% = back (the usual "story"
+    // split: going forward is what you do most). Taps on a link or a
+    // button INSIDE a card never navigate.
+    var swiped = false;
+    stage.addEventListener("click", function (event) {
+        if (event.target.closest("a, button")) return;
+        if (swiped) { swiped = false; return; }
+        var box = stage.getBoundingClientRect();
+        show(event.clientX - box.left < box.width * 0.35 ? current - 1 : current + 1);
+    });
+    document.getElementById("wrapped-prev").addEventListener("click", function () { show(current - 1); });
+    document.getElementById("wrapped-next").addEventListener("click", function () { show(current + 1); });
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "ArrowRight") show(current + 1);
+        else if (event.key === "ArrowLeft") show(current - 1);
+    });
+    // A horizontal swipe of 50px or more, mostly sideways, turns the
+    // card; the click the browser fires after it is then ignored.
+    var startX = null, startY = null;
+    stage.addEventListener("pointerdown", function (event) { startX = event.clientX; startY = event.clientY; });
+    stage.addEventListener("pointerup", function (event) {
+        if (startX === null) return;
+        var dx = event.clientX - startX, dy = event.clientY - startY;
+        startX = null;
+        if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy)) {
+            swiped = true;
+            show(dx < 0 ? current + 1 : current - 1);
+        }
+    });
+
+    // --- The Boleta as an image: drawn by hand on a <canvas> -----------
+    // No library (html-to-image and friends would be the first front-end
+    // dependency). 1080x1920 = a phone story. Drawn from the SAME JSON
+    // the receipt above was printed from.
+    var dataEl = document.getElementById("wrapped-boleta-data");
+    var boleta = dataEl ? JSON.parse(dataEl.textContent) : null;
+    var boletaBlob = null;      // the finished PNG, once drawn
+    var boletaPromise = null;   // ...or the drawing in progress
+
+    function cssVar(name) {
+        return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    // Shrinks the font until `text` fits in `maxWidth`; past the
+    // smallest size, cuts it with "…". For long names.
+    function fitText(ctx, text, maxWidth, weight, size, family, minSize) {
+        while (size > minSize) {
+            ctx.font = weight + " " + size + "px " + family;
+            if (ctx.measureText(text).width <= maxWidth) return text;
+            size -= 2;
+        }
+        ctx.font = weight + " " + minSize + "px " + family;
+        if (ctx.measureText(text).width <= maxWidth) return text;
+        while (text.length > 1 && ctx.measureText(text + "…").width > maxWidth) text = text.slice(0, -1);
+        return text + "…";
+    }
+
+    function drawBoleta() {
+        var BESLEY = "Besley, Georgia, serif";
+        var FRANKLIN = '"Libre Franklin", Arial, sans-serif';
+        // Wait for the brand fonts and the logo: drawn before they load,
+        // the image would come out in the fallback font.
+        var fonts = Promise.all([
+            document.fonts.load("800 56px Besley"),
+            document.fonts.load("900 96px Besley"),
+            document.fonts.load('400 36px "Libre Franklin"'),
+            document.fonts.load('700 36px "Libre Franklin"')
+        ]);
+        // The SVG has only a viewBox; giving the Image its size up front
+        // is what lets every browser (Firefox included) draw it.
+        var logo = new Image(310, 320);
+        logo.src = dataEl.dataset.logo;
+        var logoReady = logo.decode ? logo.decode() : new Promise(function (ok) { logo.onload = ok; });
+
+        return Promise.all([fonts, logoReady]).then(function () {
+            var W = 1080, H = 1920;
+            var canvas = document.createElement("canvas");
+            canvas.width = W; canvas.height = H;
+            var ctx = canvas.getContext("2d");
+            var nogal = cssVar("--brasa-nogal"), papel = cssVar("--brasa-papel"),
+                burdeo = cssVar("--brasa-burdeo"), muted = cssVar("--brasa-ceniza-oscura"),
+                pergamino = cssVar("--brasa-pergamino");
+
+            ctx.fillStyle = nogal;
+            ctx.fillRect(0, 0, W, H);
+
+            var rows = boleta.rows;
+            var x = 120, w = W - 240, pad = 64;
+            var paperH = 400 + rows.length * 84 + 300;
+            var y = Math.round((H - paperH) / 2) - 40;
+            ctx.fillStyle = papel;
+            ctx.fillRect(x, y, w, paperH);
+
+            ctx.drawImage(logo, W / 2 - 46, y + 56, 93, 96);
+
+            ctx.textAlign = "center";
+            ctx.textBaseline = "alphabetic";
+            ctx.fillStyle = nogal;
+            var title = fitText(ctx, boleta.title, w - 2 * pad, "800", 56, BESLEY, 36);
+            ctx.fillText(title, W / 2, y + 236);
+
+            // "Cliente: " regular, the name bold - measured to centre both.
+            ctx.font = "400 36px " + FRANKLIN;
+            var lead = "Cliente: ";
+            var leadW = ctx.measureText(lead).width;
+            var name = fitText(ctx, boleta.client, w - 2 * pad - leadW, "700", 36, FRANKLIN, 24);
+            var nameW = ctx.measureText(name).width;
+            var nameFont = ctx.font;
+            var cx = W / 2 - (leadW + nameW) / 2;
+            ctx.textAlign = "left";
+            ctx.font = "400 36px " + FRANKLIN;
+            ctx.fillText(lead, cx, y + 300);
+            ctx.font = nameFont;
+            ctx.fillText(name, cx + leadW, y + 300);
+
+            function dashed(atY) {
+                ctx.save();
+                ctx.strokeStyle = muted;
+                ctx.lineWidth = 3;
+                ctx.setLineDash([12, 10]);
+                ctx.beginPath();
+                ctx.moveTo(x + pad, atY);
+                ctx.lineTo(x + w - pad, atY);
+                ctx.stroke();
+                ctx.restore();
+            }
+            dashed(y + 350);
+
+            var rowY = y + 430;
+            rows.forEach(function (row) {
+                ctx.fillStyle = nogal;
+                ctx.textAlign = "left";
+                ctx.font = "400 36px " + FRANKLIN;
+                ctx.fillText(row[0], x + pad, rowY);
+                ctx.textAlign = "right";
+                ctx.font = "700 36px " + FRANKLIN;
+                ctx.fillText(row[1], x + w - pad, rowY);
+                rowY += 84;
+            });
+            dashed(rowY - 34);
+
+            ctx.textAlign = "left";
+            ctx.fillStyle = nogal;
+            ctx.font = "700 32px " + FRANKLIN;
+            if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+            ctx.fillText(boleta.total_label, x + pad, rowY + 90);
+            if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+            ctx.textAlign = "right";
+            ctx.fillStyle = burdeo;
+            ctx.font = "900 96px " + BESLEY;
+            ctx.fillText(boleta.total, x + w - pad, rowY + 110);
+
+            ctx.textAlign = "center";
+            ctx.fillStyle = muted;
+            var foot = fitText(ctx, "Cód. autorización " + boleta.code + " · " + boleta.thanks,
+                               w - 2 * pad, "400", 28, FRANKLIN, 20);
+            ctx.fillText(foot, W / 2, y + paperH - 56);
+
+            // The app's name at the foot, as in the site's own footer.
+            ctx.fillStyle = pergamino;
+            ctx.font = "700 40px " + FRANKLIN;
+            if ("letterSpacing" in ctx) ctx.letterSpacing = "6px";
+            ctx.fillText("Brasa", W / 2, H - 110);
+            return canvas;
+        });
+    }
+
+    // The PNG is made AHEAD of time, as soon as the Boleta card is shown:
+    // phones (Safari especially) only allow navigator.share() straight
+    // from a tap, and waiting for fonts + drawing inside the tap handler
+    // can lose that permission. By the time the buttons appear (end of
+    // the card's animation) the image is normally ready.
+    function prepareBoleta() {
+        if (!boleta) return Promise.resolve(null);
+        if (!boletaPromise) {
+            boletaPromise = drawBoleta().then(function (canvas) {
+                return new Promise(function (ok) { canvas.toBlob(ok, "image/png"); });
+            }).then(function (blob) { boletaBlob = blob; return blob; });
+        }
+        return boletaPromise;
+    }
+
+    function download(blob) {
+        var link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = boleta.filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+    }
+
+    function share(blob) {
+        var file = new File([blob], boleta.filename, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            // Cancelling the share sheet rejects with AbortError: that's
+            // the person changing their mind, so nothing happens. Any
+            // other failure falls back to downloading the image.
+            navigator.share({ files: [file], title: boleta.title }).catch(function (err) {
+                if (err && err.name !== "AbortError") download(blob);
+            });
+        } else {
+            download(blob);   // a computer without a share sheet
+        }
+    }
+
+    if (boleta) {
+        document.getElementById("wrapped-share").addEventListener("click", function () {
+            if (boletaBlob) share(boletaBlob); else prepareBoleta().then(share);
+        });
+        document.getElementById("wrapped-download").addEventListener("click", function () {
+            if (boletaBlob) download(boletaBlob); else prepareBoleta().then(download);
+        });
+    }
+    // For the smoke test: the same PNG the buttons share.
+    window.brasaWrapped = { boletaPng: prepareBoleta };
+
+    var startAt = parseInt(root.dataset.start, 10) || 1;
+    show(Math.min(Math.max(startAt, 1), cards.length) - 1);
+})();
+</script>
+{% endblock %}

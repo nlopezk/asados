@@ -58,3 +58,19 @@ The one Foto that stands for an asado in lists (the home page's cards):
 for now, always the first Foto added to it.
 _Avoid_: cover, miniatura, thumbnail (a thumbnail is just a smaller
 copy of any Foto, not this role)
+
+### Brasa Wrapped
+
+**Wrapped**:
+The group's summary of a period, shown as full-screen cards: in June
+the 1st semester (1 Jan – 30 Jun), in December the whole year. It can
+be seen for 30 days starting 7 days before the period ends, and counts
+only Asados Confirmados.
+_Avoid_: resumen anual (Resumen is the standings page), recap, balance
+
+**Boleta**:
+The last card of a member's Wrapped, drawn like a shop receipt: their
+asados, times as asador, kilos shared, cuts, photos, streak and total
+points. The only card that can be shared or downloaded as an image.
+_Avoid_: ticket, recibo, tarjeta para compartir
+

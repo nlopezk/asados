@@ -222,6 +222,17 @@ looks unchanged, hard refresh with **Ctrl+Shift+R**.
 Or let Claude do the clicking. **Claude:** `/run`: it starts the app and
 drives it in a browser to see the change working.
 
+**The Brasa Wrapped out of season.** `/wrapped` only opens 23 Jun – 22 Jul
+and 24 Dec – 22 Jan. To see it on another day, start the app with a
+pretend date (it only affects the Wrapped, and only on your PC):
+
+**PowerShell:** `$env:WRAPPED_HOY="2026-12-28"; python app.py`
+
+The banner and `/wrapped` then show "Fecha simulada: 2026-12-28". Close
+that PowerShell window (or `Remove-Item Env:WRAPPED_HOY`) to go back to
+the real date. `/wrapped?s=5` opens on card 5 and `?quieto=1` turns the
+animations off - handy for screenshots.
+
 ### 4.3 Review: "is this code right?"
 
 All in **Claude**:
@@ -613,6 +624,7 @@ first letters and the menu fills in the rest).
 |---|---|
 | `python app.py` | Run the app at http://127.0.0.1:5000 |
 | `python .claude/skills/smoke-test/smoke_test.py [--all]` | Smoke test |
+| `$env:WRAPPED_HOY="2026-12-28"; python app.py` | Run the app with a pretend date for the Wrapped (4.2) |
 | `python .claude/skills/new-migration/compare_schema.py` | Do the databases match `schema.sql`? |
 | `python .claude/skills/release/release_check.py` | Pre-release safety scan (read-only) |
 | `python backup_db.py` | Back up everything now |

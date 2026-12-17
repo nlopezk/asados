@@ -112,6 +112,12 @@
        by the cream page. Nogal is the brand's dark; its text is
        Pergamino (--color-on-accent), 13.4:1. */
     --color-photo-backdrop: var(--brasa-nogal);
+    /* Brasa Wrapped (issue #39): see-through tints for things drawn ON
+       the dark Burdeo/Nogal cards - the podium's steps and the months'
+       bars - mixed from brand colours rather than new hex values, so
+       they can only ever be a lighter shade of what's already there. */
+    --wrapped-step: color-mix(in srgb, var(--brasa-pergamino) 14%, transparent);
+    --wrapped-bar-muted: color-mix(in srgb, var(--brasa-ceniza) 40%, transparent);
 
     /* ---- FONTS (BRAND.md section 4) ---- */
     --font-title: 'Besley', Georgia, Rockwell, serif;                          /* titles, numbers, rankings */
@@ -134,6 +140,15 @@
     --text-xl: 1.5rem;      /* 24px - meat icons */
     --text-2xl: 1.75rem;    /* 28px - page titles */
     --text-3xl: 2.5rem;     /* 40px - big numbers on stat tiles (Besley Black) */
+    /* PENDING APPROVAL (NALK + the committee, issue #39): two sizes for
+       the Brasa Wrapped ONLY, above BRAND.md's scale (which stops at
+       40px). The Wrapped's "El año en números" card is a sentence with
+       giant numbers ("Este año prendimos la parrilla 42 veces"), read on
+       a phone held at arm's length - that's what 64px is for, with its
+       unit at 26px beside it. Not for regular pages: if the committee
+       says no, these two lines change and only wrapped.html follows. */
+    --text-display: 4rem;          /* 64px - Wrapped: giant numbers (Besley Black) */
+    --text-display-unit: 1.625rem; /* 26px - Wrapped: the unit beside them ("kg de carne") */
     /* ---- CORNER RADII ----
        Three: small for controls, medium for panels, fully round for
        chips and tags. Consistent corners are much of what makes a UI
@@ -3467,6 +3482,913 @@ body > main {
         width: 100%;
         height: 120px;
         margin: 8px 0;
+    }
+}
+
+/* =====================================================================
+   BRASA WRAPPED (issue #39) - the home banner and /wrapped's cards.
+   Placed BEFORE the touch/phone section on purpose: that section has
+   the last word for phones.
+
+   Colour rules, straight from BRAND.md's contrast table: on Burdeo and
+   Nogal cards the text is Pergamino, labels and highlights are Cuero
+   (Cuero NEVER on Pergamino), secondary text is Ceniza; on Pergamino
+   cards the text is Nogal, titles and numbers are Burdeo, labels are
+   Ceniza oscura. Every size is a token (--text-display and
+   --text-display-unit are the Wrapped's own, pending approval - see
+   :root).
+
+   Animation: wrapped.html's script sets --p (0..1) on each moving
+   element from the card's single clock. Every rule below that moves
+   something reads var(--p, 1) - and the fallback 1 is the FINAL state,
+   which is exactly what shows with no JavaScript, with "reduce motion"
+   or with ?quieto=1. No CSS transitions on the cards themselves: the
+   clock is the only thing that moves them.
+   ===================================================================== */
+
+/* --- The home page banner ------------------------------------------- */
+.wrapped-banner {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    border-radius: var(--radius-m);
+    padding: 20px 20px 22px;
+    margin: 0 0 24px 0;
+}
+
+.wrapped-banner-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-highlight-on-accent);   /* Cuero on Burdeo, 6.4:1 */
+    margin: 0 0 6px 0;
+}
+
+.wrapped-banner .wrapped-banner-title {
+    font-weight: 800;
+    font-size: var(--text-2xl);
+    line-height: 1.15;
+    color: var(--color-on-accent);
+    margin: 0 0 6px 0;
+}
+
+.wrapped-banner-text {
+    margin: 0 0 16px 0;
+}
+
+/* Pergamino button, Burdeo text (9.8:1). Repeats :visited like every
+   link-styled component here (CLAUDE.md: a:visited would win otherwise). */
+.wrapped-banner-button,
+.wrapped-banner-button:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35em;
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: var(--radius-s);
+    background: var(--color-on-accent);
+    color: var(--color-accent);
+    font-weight: 700;
+    font-size: var(--text-m);
+    text-decoration: none;
+}
+
+.wrapped-banner-button:hover {
+    background: var(--brasa-papel);
+    color: var(--color-accent);
+    text-decoration: none;
+}
+
+/* "Fecha simulada: ..." - only on a PC with WRAPPED_HOY set. Papel with
+   Nogal text and a dashed edge, so it reads as a sticker on top of the
+   design rather than part of it. */
+.wrapped-simulated {
+    display: inline-block;
+    background: var(--brasa-papel);
+    color: var(--color-text);
+    border: 1px dashed var(--color-border-strong);
+    border-radius: var(--radius-pill);
+    padding: 2px 10px;
+    margin: 0 0 10px 0;
+    font-size: var(--text-xs);
+    font-weight: 700;
+}
+
+/* --- The page: a phone-width column, the page around it follows the card */
+body.wrapped-body {
+    background-color: var(--brasa-burdeo);
+    transition: background-color 0.35s ease;
+}
+
+body.wrapped-body[data-wrapped-bg="pergamino"] {
+    background-color: var(--brasa-pergamino);
+}
+
+body.wrapped-body[data-wrapped-bg="nogal"] {
+    background-color: var(--brasa-nogal);
+}
+
+.container.container-wrapped {
+    max-width: 430px;   /* a phone's width, centred on a computer */
+    padding: 0;
+}
+
+.wrapped {
+    position: relative;
+}
+
+/* --- Top bar (progress + close) and bottom bar (counter) -------------- */
+.wrapped-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px 0 14px;
+    color: var(--brasa-pergamino);
+}
+
+.wrapped-progress {
+    flex: 1;
+    display: none;   /* only meaningful one-card-at-a-time (with JS) */
+    gap: 4px;
+}
+
+.wrapped-seg {
+    flex: 1;
+    height: 3px;
+    border-radius: var(--radius-pill);
+    background: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.wrapped-seg.is-done {
+    background: currentColor;
+}
+
+.wrapped-close,
+.wrapped-close:visited {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.wrapped-close:hover {
+    color: inherit;
+}
+
+.wrapped-close .icon {
+    width: 26px;
+    height: 26px;
+}
+
+.wrapped > .wrapped-simulated {
+    margin-left: 14px;
+}
+
+.wrapped-bottom {
+    display: none;   /* only with JS, like the progress bar */
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 8px 10px;
+}
+
+.wrapped-counter {
+    margin: 0;
+    min-width: 5em;
+    text-align: center;
+    font-size: var(--text-s);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.wrapped .wrapped-nav,
+.wrapped .wrapped-nav:hover {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    color: inherit;
+}
+
+.wrapped-nav .icon {
+    width: 22px;
+    height: 22px;
+}
+
+/* Dark ink on the light Pergamino cards, light ink on the dark ones
+   (the script sets data-tone from the current card). */
+.wrapped[data-tone="light"] .wrapped-top,
+.wrapped[data-tone="light"] .wrapped-bottom {
+    color: var(--brasa-nogal);
+}
+
+.wrapped[data-tone="dark"] .wrapped-top,
+.wrapped[data-tone="dark"] .wrapped-bottom {
+    color: var(--brasa-pergamino);
+}
+
+/* --- One card at a time, once the script is running -------------------
+   Without JS (no .wrapped-js) every card is drawn, one under another. */
+.wrapped-js .wrapped-progress,
+.wrapped-js .wrapped-bottom {
+    display: flex;
+}
+
+.wrapped-js .wrapped-top {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+}
+
+.wrapped-js .wrapped-simulated {
+    position: absolute;
+    top: 58px;
+    left: 0;
+    z-index: 2;
+}
+
+.wrapped-js .wrapped-bottom {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+}
+
+.wrapped-js .wrapped-stage {
+    position: relative;
+    height: 100vh;     /* older browsers */
+    height: 100dvh;    /* a phone's real visible height, without the address bar */
+}
+
+.wrapped-js .wrapped-card {
+    display: none;
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;  /* a very small phone can still reach everything */
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.wrapped-js .wrapped-card.is-active {
+    display: block;
+}
+
+/* --- A card ------------------------------------------------------------ */
+.wrapped-card-inner {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+    padding: 64px 24px 72px;   /* room for the top and bottom bars */
+}
+
+.wrapped-bg-burdeo {
+    background: var(--brasa-burdeo);
+    color: var(--brasa-pergamino);
+}
+
+.wrapped-bg-nogal {
+    background: var(--brasa-nogal);
+    color: var(--brasa-pergamino);
+}
+
+.wrapped-bg-pergamino {
+    background: var(--brasa-pergamino);
+    color: var(--brasa-nogal);
+}
+
+.wrapped-label {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0;
+    color: var(--brasa-ceniza-oscura);   /* on Pergamino, 5.0:1 */
+}
+
+.wrapped-bg-burdeo .wrapped-label,
+.wrapped-bg-nogal .wrapped-label {
+    color: var(--brasa-cuero);           /* Cuero only on Burdeo or Nogal */
+}
+
+.wrapped-card .wrapped-title,
+.wrapped-card .wrapped-headline {
+    font-family: var(--font-title);
+    font-variant-numeric: lining-nums;
+    line-height: 1.05;
+    margin: 4px 0 6px;
+    overflow-wrap: anywhere;   /* a very long name wraps instead of running off */
+    color: inherit;
+}
+
+.wrapped-card .wrapped-title {
+    font-weight: 900;
+    font-size: var(--text-3xl);
+}
+
+.wrapped-card .wrapped-headline {
+    font-weight: 900;
+    font-size: var(--text-3xl);
+}
+
+.wrapped-bg-pergamino .wrapped-headline,
+.wrapped-bg-pergamino .wrapped-title {
+    color: var(--brasa-burdeo);          /* titles and numbers are Burdeo */
+}
+
+.wrapped-lede {
+    font-size: var(--text-l);
+    margin: 0;
+}
+
+.wrapped-meta {
+    font-size: var(--text-s);
+    margin: 8px 0 0;
+    color: var(--brasa-ceniza);          /* secondary text on Burdeo, 7.8:1 */
+}
+
+/* --- The moves, all driven by --p (see the header comment) ------------ */
+.w-fade {
+    opacity: var(--p, 1);
+    transform: translateY(calc((1 - var(--p, 1)) * 12px));
+}
+
+.w-rise {
+    opacity: var(--p, 1);
+    transform: translateY(calc((1 - var(--p, 1)) * 28px));
+}
+
+/* Receipt lines "printing": revealed left to right. */
+.w-print {
+    clip-path: inset(0 calc((1 - var(--p, 1)) * 100%) 0 0);
+}
+
+/* Streak weeks "lighting up". */
+.w-light {
+    opacity: calc(0.2 + 0.8 * var(--p, 1));
+}
+
+/* --- 1. Portada ------------------------------------------------------- */
+.wrapped-card-portada .wrapped-card-inner {
+    align-items: flex-start;
+}
+
+/* The stacked logo, Cuero on Burdeo. Its box carries the clear space
+   BRAND.md asks for (~12% of its width), and it stays above the 120px
+   minimum. */
+.wrapped-logo {
+    width: 150px;
+    height: auto;
+    padding: 18px;
+    margin: 0 0 8px -18px;
+}
+
+/* --- 2. El año en números ---------------------------------------------- */
+.wrapped-stat {
+    margin-top: 10px;
+}
+
+.wrapped-stat-lead {
+    font-size: var(--text-l);
+    margin: 0;
+}
+
+/* Number and unit side by side, but allowed to WRAP: a long number on a
+   320px phone puts its unit on the next line instead of running off. */
+.wrapped-stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
+    margin: 0;
+    color: var(--brasa-burdeo);
+    font-family: var(--font-title);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wrapped-stat-num {
+    font-weight: 900;
+    font-size: var(--text-display);
+    line-height: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.wrapped-stat-unit {
+    font-weight: 800;
+    font-size: var(--text-display-unit);
+    line-height: 1.1;
+}
+
+.wrapped-closing {
+    margin: 18px 0 0;
+    padding-top: 14px;
+    border-top: 2px solid var(--brasa-burdeo);
+    font-size: var(--text-l);
+}
+
+.wrapped-closing strong {
+    color: var(--brasa-burdeo);
+}
+
+/* --- 3. Podio ------------------------------------------------------------ */
+.wrapped-podium {
+    list-style: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 0;
+    margin: 22px 0 0;
+}
+
+.wrapped-podium-slot {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+}
+
+.wrapped-podium-name {
+    font-size: var(--text-s);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.wrapped-podium-points {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* The step rises from the floor (scaled from its bottom edge). Its
+   height says the SHARED place, not the slot: two people tied first
+   stand equally tall. */
+.wrapped-podium-step {
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    padding-top: 12px;
+    background: var(--wrapped-step);
+    border-radius: var(--radius-s) var(--radius-s) 0 0;
+    transform: scaleY(var(--p, 1));
+    transform-origin: bottom;
+}
+
+.wrapped-podium-rank-1 .wrapped-podium-step { height: 140px; }
+.wrapped-podium-rank-2 .wrapped-podium-step { height: 104px; }
+.wrapped-podium-rank-3 .wrapped-podium-step { height: 78px; }
+
+/* Medals (BRAND.md "Podium"): Cuero 1st, Gris Ceniza 2nd, Cobre 3rd.
+   Nogal digits on Cuero (8.8:1) and Ceniza (10.7:1); Pergamino on
+   Cobre (3.9:1, fine for this large bold numeral). */
+.wrapped-medal {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-l);
+    font-variant-numeric: lining-nums;
+}
+
+.wrapped-medal-1 { background: var(--brasa-cuero); color: var(--brasa-nogal); }
+.wrapped-medal-2 { background: var(--brasa-ceniza); color: var(--brasa-nogal); }
+.wrapped-medal-3 { background: var(--brasa-cobre); color: var(--brasa-pergamino); }
+
+/* --- 4. Corte: horizontal bars ------------------------------------------ */
+.wrapped-hbars {
+    list-style: none;
+    padding: 0;
+    margin: 18px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.wrapped-hbar-text {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: var(--text-s);
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.wrapped-hbar-text > span:last-child {
+    flex: none;
+    color: var(--brasa-ceniza-oscura);
+    font-variant-numeric: tabular-nums;
+}
+
+.wrapped-hbar-track {
+    display: block;
+    height: 12px;
+    border-radius: var(--radius-pill);
+    background: var(--brasa-banda);
+    overflow: hidden;
+}
+
+/* --fill (0..1) is the bar's share of the top cut; --p grows it. */
+.wrapped-hbar-fill {
+    display: block;
+    height: 100%;
+    background: var(--brasa-burdeo);
+    border-radius: var(--radius-pill);
+    transform: scaleX(calc(var(--fill, 1) * var(--p, 1)));
+    transform-origin: left;
+}
+
+/* --- 5. Mes: vertical bars ------------------------------------------------ */
+.wrapped-vbars {
+    list-style: none;
+    display: flex;
+    gap: 6px;
+    height: 200px;
+    padding: 0;
+    margin: 22px 0 0;
+}
+
+.wrapped-vbar {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.wrapped-vbar-value {
+    font-size: var(--text-xs);
+    font-weight: 700;
+    min-height: 1.2em;
+    font-variant-numeric: tabular-nums;
+}
+
+.wrapped-vbar-track {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    border-bottom: 1px solid var(--wrapped-bar-muted);
+}
+
+.wrapped-vbar-fill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--wrapped-bar-muted);
+    border-radius: 4px 4px 0 0;
+    transform: scaleY(calc(var(--fill, 1) * var(--p, 1)));
+    transform-origin: bottom;
+}
+
+.wrapped-vbar-max .wrapped-vbar-fill {
+    background: var(--brasa-cuero);      /* on Nogal */
+}
+
+.wrapped-vbar-max .wrapped-vbar-value {
+    color: var(--brasa-cuero);
+}
+
+.wrapped-vbar-label {
+    font-size: var(--text-xs);
+    color: var(--brasa-ceniza);
+}
+
+/* --- 6. Racha + récord ------------------------------------------------------ */
+.wrapped-chips {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0;
+    margin: 14px 0 0;
+}
+
+.wrapped-chip {
+    background: var(--brasa-burdeo);
+    color: var(--brasa-pergamino);
+    border-radius: var(--radius-pill);
+    padding: 4px 10px;
+    font-size: var(--text-xs);
+    font-weight: 700;
+}
+
+.wrapped-record {
+    margin-top: 22px;
+    background: var(--brasa-burdeo);
+    color: var(--brasa-pergamino);
+    border-radius: var(--radius-m);
+    padding: 16px 18px;
+}
+
+.wrapped-record .wrapped-label {
+    color: var(--brasa-cuero);
+}
+
+.wrapped-record-name {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    margin: 4px 0 2px;
+    overflow-wrap: anywhere;
+}
+
+.wrapped-record-meta {
+    font-size: var(--text-s);
+    color: var(--brasa-ceniza);
+    margin: 0;
+}
+
+/* --- 7. Lugar ---------------------------------------------------------------- */
+.wrapped-places {
+    list-style: none;
+    padding: 0;
+    margin: 18px 0 0;
+}
+
+.wrapped-place {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 12px 0;
+    border-top: 1px solid var(--wrapped-step);
+}
+
+.wrapped-place-rank {
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-xl);
+    color: var(--brasa-cuero);
+    font-variant-numeric: lining-nums;
+}
+
+.wrapped-place-name {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-title);
+    font-weight: 700;
+    font-size: var(--text-l);
+    overflow-wrap: anywhere;
+}
+
+.wrapped-place-count {
+    flex: none;
+    font-size: var(--text-s);
+    color: var(--brasa-ceniza);
+}
+
+/* --- 8. Transición / closing cards ------------------------------------------ */
+.wrapped-isotipo {
+    width: 62px;
+    height: auto;
+    margin-bottom: 10px;
+}
+
+/* --- 9. Tu año: a profile, not a dashboard ------------------------------------ */
+.wrapped-me {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+}
+
+/* The initial on the member's own colour (user_color(): every slot is
+   >= 3.86:1 against Pergamino, enough for this big bold letter). */
+.wrapped-avatar {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brasa-pergamino);
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-xl);
+}
+
+.wrapped-me-name {
+    display: block;
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    overflow-wrap: anywhere;
+}
+
+.wrapped-me-sub {
+    display: block;
+    font-size: var(--text-s);
+    color: var(--brasa-ceniza-oscura);
+}
+
+.wrapped-position {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: var(--brasa-burdeo);
+    color: var(--brasa-pergamino);
+    border-radius: var(--radius-m);
+    padding: 16px 18px;
+}
+
+.wrapped-position-rank {
+    flex: none;
+    min-width: 2ch;
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-display);
+    line-height: 1;
+    color: var(--brasa-cuero);           /* Cuero on Burdeo */
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wrapped-position-text {
+    margin: 0;
+    font-size: var(--text-m);
+}
+
+.wrapped-facts {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0 0;
+}
+
+/* Rows divided by thin Ceniza lines, no boxes. */
+.wrapped-fact {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 11px 0;
+    border-top: 1px solid var(--color-border);
+}
+
+.wrapped-fact:first-child {
+    border-top: none;
+}
+
+.wrapped-fact strong {
+    color: var(--brasa-burdeo);
+}
+
+.wrapped-fact-icon {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--brasa-banda);
+    color: var(--brasa-burdeo);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.wrapped-fact-icon .icon {
+    width: 20px;
+    height: 20px;
+}
+
+/* --- 10. Boleta ------------------------------------------------------------------ */
+.wrapped-receipt {
+    background: var(--brasa-papel);
+    color: var(--brasa-nogal);
+    border-radius: var(--radius-s);
+    padding: 22px 20px 18px;
+    text-align: center;
+}
+
+.wrapped-receipt-logo {
+    width: 39px;
+    height: auto;
+}
+
+.wrapped-receipt-title {
+    font-family: var(--font-title);
+    font-weight: 800;
+    font-size: var(--text-l);
+    margin: 8px 0 2px;
+    font-variant-numeric: lining-nums;
+}
+
+.wrapped-receipt-client {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.wrapped-receipt .wrapped-receipt-rule {
+    border: none;
+    border-top: 2px dashed var(--color-border-strong);
+    margin: 14px 0;
+}
+
+.wrapped-receipt-rows {
+    margin: 0;
+    text-align: left;
+}
+
+.wrapped-receipt-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.wrapped-receipt-row dt {
+    font-weight: 400;
+}
+
+.wrapped-receipt-row dd {
+    margin: 0;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.wrapped-receipt-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    font-size: var(--text-xs);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+}
+
+.wrapped-receipt-total-num {
+    font-family: var(--font-title);
+    font-weight: 900;
+    font-size: var(--text-3xl);
+    letter-spacing: 0;
+    color: var(--brasa-burdeo);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.wrapped-receipt-foot {
+    margin: 12px 0 0;
+    font-size: var(--text-xs);
+    color: var(--brasa-ceniza-oscura);
+}
+
+.wrapped-share {
+    display: flex;
+    gap: 12px;
+    margin-top: 18px;
+}
+
+/* Two classes on every selector: the global "button:hover" rule is
+   (0,1,1) and would beat a single class. */
+.wrapped .wrapped-btn {
+    flex: 1;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45em;
+    border-radius: var(--radius-s);
+    border: 2px solid var(--brasa-pergamino);
+    font-weight: 700;
+    font-size: var(--text-m);
+}
+
+.wrapped .wrapped-btn-solid,
+.wrapped .wrapped-btn-solid:hover {
+    background: var(--brasa-pergamino);
+    color: var(--brasa-burdeo);
+}
+
+.wrapped .wrapped-btn-outline,
+.wrapped .wrapped-btn-outline:hover {
+    background: transparent;
+    color: var(--brasa-pergamino);
+}
+
+.wrapped .wrapped-btn:hover {
+    border-color: var(--brasa-cuero);
+}
+
+/* No sliding colour for people who asked their device for less motion. */
+@media (prefers-reduced-motion: reduce) {
+    body.wrapped-body {
+        transition: none;
     }
 }
 

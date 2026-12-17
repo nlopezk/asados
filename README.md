@@ -147,6 +147,7 @@ As_app/
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
 ├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
+├── wrapped.py              <- Brasa Wrapped: the June/December summary cards, calculated live (#39)
 ├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
 ├── vaca_svg.svg            <- SOURCE artwork for the cow diagram (edit this in Inkscape)
 ├── build_cow_partial.py    <- Turns vaca_svg.svg into templates/_cow_svg.html
@@ -177,6 +178,7 @@ As_app/
 │   ├── cortes.html             (beef-cut reference page)
 │   ├── user_profile.html       (one person's stats, chart and history)
 │   ├── resumen.html            (standings table, sortable + filterable)
+│   ├── wrapped.html            (Brasa Wrapped: full-screen cards + the Boleta image)
 │   ├── base_asados.html        (flat spreadsheet view + CSV export)
 │   ├── ubicaciones.html        (reusable saved-locations pool)
 │   ├── activity_log.html       (who created/edited/deleted what, and when)
@@ -223,6 +225,18 @@ As_app/
   the next save by any member (the "Confirmar asado" button) confirms it
   and its points count. Overdue plans are listed at the top of the home
   page. See `GLOSSARY.md` and `docs/adr/0001-planned-asados-score-on-confirmation.md`.
+- **Brasa Wrapped** (`/wrapped`) — twice a year, a summary in
+  full-screen cards, like a phone story: first the group's (numbers,
+  podium, cut, month, streak, record, place), then each member's own
+  (position, role, place, cut, "yunta") and their **Boleta**, the one
+  card that can be shared or downloaded as an image. June's covers the
+  1st semester and can be seen 23 Jun – 22 Jul; December's covers the
+  year, 24 Dec – 22 Jan. During those days a banner on the home page
+  leads to it; the rest of the year `/wrapped` says when it's back.
+  Calculated live from confirmed asados (no table of its own), and it
+  never shows an address: only places saved in Ubicaciones, by name.
+  To look at it out of season on your PC: `$env:WRAPPED_HOY="2026-12-28"; python app.py`
+  (ignored on PythonAnywhere; the page then says "Fecha simulada").
 - **Resumen** (`/resumen`) — the standings table, one row per member, with
   filters (year, semester) and sortable columns.
 - **Base de Asados** (`/base-asados`) — flat spreadsheet view (one row per
