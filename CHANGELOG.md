@@ -17,6 +17,37 @@ wasn't carried over: it was already built (`new_asado()`/`edit_asado()`
 refuse a repeated participant).
 
 
+## [3.3.0] - 2026-12-17
+> **Includes a migration: `migrate_add_backoffice.py`.** On the server,
+> run it with the others **before** clicking Reload: the new code reads
+> the points weights from the tables it adds, so without it every page
+> fails. It runs on `accounts.db` (not the group files), backs it up
+> first, adds one column and two tables filled with today's weights,
+> and changes nothing that exists. Then let yourself in with
+> `python3 manage_groups.py staff <your-username> on`.
+
+### Added
+- **Backoffice (part 1)**, for staff only, at `/backoffice`. Staff can
+  change the weight of any option in the points formula (Tipo de Carne,
+  Cocción, Superficie, Local, Rol), add a new option, or retire one.
+  Every change shows before and after, asks for confirmation, applies
+  to every group at once, and is recorded in the backoffice's Registro.
+  The formula itself is not editable.
+- **Staff accounts**, switched on from the terminal
+  (`manage_groups.py staff <user> on|off`, or `staff-create` for a
+  backoffice-only login). Staff in a group see a link on Config; for
+  everyone else the backoffice doesn't exist.
+
+### Changed
+- **The points weights moved out of `config.py` into the database.**
+  Nothing changes for anyone's points: past asados keep exactly the
+  points they were saved with, and the starting weights are today's.
+  A new weight counts from the next save of an asado.
+- **Retired options** no longer appear when adding an asado. Old
+  asados that used one keep it, marked "(retirado)", and can still be
+  edited.
+
+
 ## [3.2.0] - 2026-12-17
 > **No migration in this release.** Deploy as usual: backup, `git pull`,
 > run the migrations (each one just says it's already applied), Reload.
