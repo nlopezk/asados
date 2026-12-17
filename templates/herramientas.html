@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Herramientas{% endblock %}
+{#
+    herramientas.html - "Herramientas": the group's tools, reached from
+    the navbar. Tools help plan or look things up; they save nothing and
+    never touch the points. One card per tool: to add a tool, add a card
+    (and add its endpoint to herramientas_endpoints in base.html, so the
+    navbar keeps "Herramientas" marked while you're inside it).
+
+    The cards are links (a whole card is one tap target), laid out with
+    flex + flex-wrap like the rest of the app: side by side on a
+    computer, one under the other on a phone.
+#}
+{% block content %}
+<h1>Herramientas</h1>
+<p class="tools-intro">Para planificar el próximo asado. Nada de lo que hagas aquí se guarda ni cambia los puntos.</p>
+
+<div class="tools-grid">
+    <a class="tool-card" href="{{ url_for('calculadora_page') }}">
+        <span class="tool-card-icon">{{ icon("beef") }}</span>
+        <span class="tool-card-text">
+            <span class="tool-card-title">Calculadora de Asado</span>
+            <span class="tool-card-desc">Cuánta carne, carbón, pan y bebida comprar según cuántos van.</span>
+        </span>
+        <span class="tool-card-go">{{ icon("chevron-right") }}</span>
+    </a>
+</div>
+{% endblock %}

@@ -1231,8 +1231,30 @@ def run_calculadora(app_module, tmp, ids):
     squeeze = lambda s: re.sub(r"\s+", "", s)
     check("charcoal grill: the result has a Carbón row", "Carbón</span></span>" in squeeze(html))
     check("gas grill: the result has no Carbón row", "Carbón</span></span>" not in squeeze(body))
+    # The calculator is reached through Herramientas, linked from the
+    # navbar on every page.
     home = c.get("/").get_data(as_text=True)
-    check("the home page links to the calculator", 'href="/calculadora"' in home)
+    check("the navbar links to Herramientas", 'href="/herramientas"' in home)
+    # Ubicaciones moved off the navbar (Dec 2026) into a card on Config,
+    # and its page keeps Config marked as the current section.
+    cfg = c.get("/config").get_data(as_text=True)
+    check("Config links to Ubicaciones", 'href="/ubicaciones"' in cfg)
+    ubi = c.get("/ubicaciones").get_data(as_text=True)
+    check("on /ubicaciones the navbar marks Config",
+          re.search(r'href="/config"\s+class="nav-link\s+nav-current', ubi) is not None)
+    tools = c.get("/herramientas")
+    check("/herramientas -> 200 and links to the calculator",
+          tools.status_code == 200 and 'href="/calculadora"' in tools.get_data(as_text=True))
+    # The navbar's own name is a link to the logged-in member's profile,
+    # marked current only on THEIR profile, not on someone else's.
+    m = re.search(r'<a href="(/usuario/\d+)"\s+class="nav-username', home)
+    check("the navbar name links to your own profile", m is not None)
+    if m:
+        own = c.get(m.group(1)).get_data(as_text=True)
+        check("on your own profile the name is marked current",
+              re.search(r'class="nav-username\s+nav-current', own) is not None)
+        check("on the home page the name is not marked current",
+              re.search(r'class="nav-username\s+nav-current', home) is None)
 
 
 def _contrast(hex_a, hex_b):
@@ -1471,7 +1493,7 @@ def run_browser(app_module, tmp):
     # Screenshots go in their OWN temp folder, outside the throwaway site,
     # so they survive its cleanup - they're for looking at afterwards.
     shots = Path(tempfile.mkdtemp(prefix="asados-smoke-shots-"))
-    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/calculadora", "/usuario/1"]
+    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/herramientas", "/calculadora", "/usuario/1"]
 
     try:
         with sync_playwright() as p:

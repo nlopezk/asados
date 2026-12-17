@@ -291,7 +291,7 @@ is what made the rest of the app responsive almost for free; keep
 using that pattern rather than fixed widths.
 
 **The navbar has two presentations from ONE set of links: a
-horizontal row above 1260px, a "☰" dropdown at/below it.** Previously
+horizontal row above 1202px, a "☰" dropdown at/below it.** Previously
 there was only the row, and below ~1025px it wrapped into a two- and
 three-row clump of pills — measured at **216px tall on a 375px phone
 (≈31% of the visible screen, ≈38% at 320px) before any content
@@ -299,13 +299,18 @@ appeared at all**; it's 57.5px since Brasa (3.0.0's fonts; 67px
 before). The links exist exactly once in
 `base.html` (a phone-only duplicate menu would be a second place to
 forget when adding a section); `.nav-toggle` + the
-`@media (max-width: 1260px)` block in style.css do all the switching,
+`@media (max-width: 1202px)` block in style.css do all the switching,
 and `toggleNav()` in `base.html` only ever toggles a single `.open`
 class.
 
 **On-screen order (both presentations share it): Añadir Asado, Inicio,
-Resumen, Base de Asados, Ubicaciones, Config, Actividad, then the
-ACCOUNT group (username + Salir) behind a thin divider.** (2.1.0 moved
+Resumen, Base (Base de Asados), Herramientas, Config, Actividad, then
+the ACCOUNT group (username + Salir) behind a thin divider.** The
+username is a LINK to your own profile (`/usuario/<g.user_id>`), marked
+current only on your own profile; Herramientas (`/herramientas`) holds
+the tools, today the Calculadora, and stays marked while you're in one.
+Ubicaciones has no navbar link since Dec 2026: it's a card on Config,
+and its routes are in `config_endpoints` so Config stays marked there. (2.1.0 moved
 Actividad in front of the name: it's a section, while the name and
 Salir are about the person, so they're grouped apart. The links are
 quiet text with Lucide line icons since 2.1.0, no filled pills - see
@@ -345,7 +350,14 @@ Three things here are load-bearing and easy to undo by accident:
   reason the username is capped. Measured: one clean row down to
   1240px with the longest display name AND longest group name. An
   18ch/18px name pushed it past 1300px, which would have cost 1280px
-  laptops the one-row navbar - hence the tighter cap. **Watch for a
+  laptops the one-row navbar - hence the tighter cap. **Dec 2026 moved
+  it DOWN to 1202px**: Herramientas was added and the display name
+  became a link to your own profile (alone that measured 1392px, which
+  would have cost 1280/1366px laptops the one-row bar), so to make room
+  the label "Base de Asados" became "Base" (the page keeps its full
+  title) and Ubicaciones left the navbar for a card on Config.
+  Measured: one clean row down to 1182px with the longest names, +20px.
+  Removing a link is the cheapest way to win width back. **Watch for a
   label wrapping INSIDE its link**: at 18ch the navbar still measured
   "one row" (77px, under the old 80px check) while "Añadir Asado" had
   broken onto two lines; the sweep now also requires every link to be
@@ -388,7 +400,7 @@ listener wasn't worth adding for it.
 `request.endpoint` (Flask's name for the view function handling the
 current request — injected into every template automatically, same as
 `g`) against small per-link lists (`home_endpoints`,
-`ubicaciones_endpoints`, `config_endpoints`, `base_asados_endpoints`).
+`config_endpoints` (which also covers Ubicaciones since Dec 2026), `base_asados_endpoints`).
 Several sections needed a LIST rather than one endpoint: Base de
 Asados also covers its own CSV export route, Ubicaciones/Config also
 cover their create/edit/delete POST routes, and "home" covers both the
@@ -712,6 +724,8 @@ yet, just one Flask app with a handful of routes:
   reference list of the individual beef cuts, plus the non-beef icon
   legend. Touches no database at all (everything it shows comes from
   `config.py`). See "Cortes de vacuno" below
+- `/herramientas` (`herramientas_page`) — "Herramientas": a page of
+  cards, one per tool; today only the Calculadora
 - `/calculadora` (`calculadora_page`) — "Calculadora de Asado": how
   much to buy for a group. Also touches no database. See "Calculadora
   de Asado" below
@@ -903,9 +917,10 @@ the meats ticked. `calculadora.py` + `templates/calculadora.html`.
 - **Nothing is saved and nothing scores.** It doesn't read the group's
   asados either; using the group's own history as parameters (e.g. its
   real kg per person) would be a deliberate next step.
-- **Reached from a "Calculadora" button next to "Añadir Asado" on the
-  home page**, not the navbar (a new link means re-measuring the
-  navbar breakpoint). Quantities are Besley in Burdeo; option chips
+- **Reached from Herramientas** (`/herramientas`, a navbar link since
+  Dec 2026): a page of tool cards, today just this one, so the next
+  tool needs no new navbar link (and no re-measured breakpoint). It
+  used to be a button on the home page; that button was removed. Quantities are Besley in Burdeo; option chips
   follow BRAND.md's active state (Burdeo border and text on Burdeo
   claro) plus a check icon; every control is 44px tall at any width.
 - Tested in smoke-test section 15 (worked examples for every rule,
@@ -2566,7 +2581,7 @@ colours and fonts don't.
   Resumen chart's ACTIVE period button is Burdeo claro, not burgundy:
   Plotly gives those buttons one text colour for every state, and Nogal
   on Burdeo is 1.4:1. Its toolbar is transparent with the page's colours.
-- **The navbar breakpoint is 1260px** (re-measured; see the navbar
+- **The navbar breakpoint was 1260px** (re-measured; 1202px since Dec 2026; see the navbar
   notes for the 15ch group-name cap and why).
 - **Out of scope, on purpose, each its own issue**: the bottom menu
   (#24), podium medals/leader section (#25), selectable icon circles on

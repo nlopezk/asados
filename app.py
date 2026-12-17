@@ -2115,6 +2115,18 @@ def cortes_page():
     )
 
 
+@app.route("/herramientas")
+@login_required
+def herramientas_page():
+    """
+    "Herramientas": the navbar's entry point to the group's TOOLS -
+    pages that help plan or look something up, but record nothing.
+    Today that's the Calculadora de Asado. Touches no database: it's a
+    list of links, so a new tool is one more card in herramientas.html.
+    """
+    return render_template("herramientas.html")
+
+
 @app.route("/calculadora")
 @login_required
 def calculadora_page():
