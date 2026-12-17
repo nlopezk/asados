@@ -196,6 +196,47 @@ def import_app(tmp):
     return app_module
 
 
+def settings_as_config():
+    """
+    The scoring settings of the site under test, shaped like config.py
+    USED to be (TIPO_CARNE_WEIGHTS, COCCION_WEIGHTS, ..., calculate_points).
+
+    Until the backoffice (Dec 2026) the weights were dictionaries in
+    config.py and these checks read them from there. They now live in
+    accounts.db (ajustes.py), so every check reads them from the
+    THROWAWAY site's accounts.db instead - which also means the checks
+    test whatever the settings say, not a copy typed into this file.
+    `.puntos` is the ajustes.Puntos snapshot itself, for the calls that
+    need it (asado_record.create/update). Read from whatever accounts.db
+    app.py is currently pointed at (the temp one; see import_app()).
+    """
+    import types
+    import ajustes
+    import config
+    from accounts import connect_existing
+    conn = connect_existing(sys.modules["app"].ACCOUNTS_DATABASE)
+    try:
+        puntos = ajustes.cargar_puntos(conn)
+    finally:
+        conn.close()
+
+    def activos(variable):
+        return {c.nombre: c.peso for c in puntos.de(variable, incluir_retiradas=False)}
+
+    return types.SimpleNamespace(
+        puntos=puntos,
+        TIPO_CARNE_WEIGHTS=activos("carne"),
+        COCCION_WEIGHTS=activos("coccion"),
+        SUPERFICIE_WEIGHTS=activos("superficie"),
+        LOCAL_WEIGHTS=activos("local"),
+        ROL_WEIGHTS=activos("rol"),
+        CATEGORIAS_CON_DESPIECE=puntos.categorias_con_despiece,
+        CORTES_VACUNO=config.CORTES_VACUNO,
+        calculate_points=puntos.calcular_puntos,
+        get_shared_weights=puntos.shared_weights,
+    )
+
+
 # ---------------------------------------------------------------------
 # SMALL HTTP HELPERS
 # ---------------------------------------------------------------------
@@ -253,7 +294,7 @@ def group_db(tmp, slug):
 # THE FUNCTIONAL CHECKS
 # ---------------------------------------------------------------------
 def run_functional(app_module, tmp, ids):
-    import config
+    config = settings_as_config()
     flask_app = app_module.app
     rules = [r for r in flask_app.url_map.iter_rules()]
 
@@ -275,6 +316,12 @@ def run_functional(app_module, tmp, ids):
             # WITH a valid CSRF token, so this tests the login check,
             # not the CSRF check (that one has its own test below).
             resp = anon.post(url, data={"csrf_token": token})
+        if rule.endpoint.startswith("backoffice."):
+            # The backoffice doesn't send anyone to the login page: for
+            # anyone who isn't staff its addresses simply don't exist.
+            check(f"anonymous {sorted(rule.methods - {'HEAD', 'OPTIONS'})[0]} {rule.rule} -> 404 (staff only)",
+                  resp.status_code == 404, f"got {resp.status_code} - missing @staff_required?")
+            continue
         check(f"anonymous {sorted(rule.methods - {'HEAD', 'OPTIONS'})[0]} {rule.rule} -> login page",
               is_login_redirect(resp), f"got {resp.status_code} - missing @login_required/@admin_required?")
     resp = anon.get("/export/base-asados.csv")
@@ -388,6 +435,8 @@ def run_functional(app_module, tmp, ids):
     for rule in sorted(rules, key=lambda r: r.rule):
         if "GET" not in rule.methods or rule.endpoint in PUBLIC_ENDPOINTS:
             continue
+        if rule.endpoint.startswith("backoffice."):
+            continue  # staff-only: rendered by section 16 once admin_a is made staff
         url = url_for_rule(flask_app, rule, samples)
         if url is None:
             note(f"{rule.rule}", f"no sample for {sorted(rule.arguments)} - add one to this script")
@@ -448,7 +497,7 @@ def run_record_module(app_module, tmp, ids):
     saved, so its rules are tested here at its own interface - the
     same calls the routes and the seed script make."""
     import sqlite3
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -486,7 +535,7 @@ def run_record_module(app_module, tmp, ids):
         return {t: db.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
                 for t in ("asados", "activity_log", "locations") + ar.CHILD_TABLES}
 
-    asado_id = ar.create(db, good(), actor)
+    asado_id = ar.create(db, good(), actor, config.puntos)
     p = {r["user_id"]: r["points"] for r in db.execute("SELECT * FROM participations WHERE asado_id = ?", (asado_id,))}
     check("create(): blank row skipped, both members saved", set(p) == {ids["admin_a"], ids["normal_a"]}, str(p))
     check("create(): points == config.calculate_points()",
@@ -507,7 +556,7 @@ def run_record_module(app_module, tmp, ids):
     for label, data in refused:
         before = counts()
         try:
-            ar.create(db, data, actor)
+            ar.create(db, data, actor, config.puntos)
             ok, why = False, "was accepted"
         except ar.AsadoInvalid as e:
             ok, why = counts() == before, f"refused ({e}) but rows changed"
@@ -515,20 +564,20 @@ def run_record_module(app_module, tmp, ids):
     check("a cut on a non-beef asado is DROPPED, not refused",
           not db.execute("SELECT 1 FROM asado_cortes WHERE asado_id = ?",
                          (ar.create(db, good(tipos_carne=[next(t for t in config.TIPO_CARNE_WEIGHTS if t != beef)],
-                                             cortes=["Corte Inventado"]), actor),)).fetchone())
+                                             cortes=["Corte Inventado"]), actor, config.puntos),)).fetchone())
 
     # update(): replaces wholesale, refuses cleanly, 404s.
-    ar.update(db, asado_id, good(nombre="Directo editado", participants=[(ids["normal_a"], roles[0])]), actor)
+    ar.update(db, asado_id, good(nombre="Directo editado", participants=[(ids["normal_a"], roles[0])]), actor, config.puntos)
     rows = db.execute("SELECT user_id, rol FROM participations WHERE asado_id = ?", (asado_id,)).fetchall()
     check("update(): participants replaced wholesale", [tuple(r) for r in rows] == [(ids["normal_a"], roles[0])], str([tuple(r) for r in rows]))
     before = counts()
     try:
-        ar.update(db, asado_id, good(nombre=""), actor)
+        ar.update(db, asado_id, good(nombre=""), actor, config.puntos)
         check("update() refuses invalid data", False, "was accepted")
     except ar.AsadoInvalid:
         still = db.execute("SELECT nombre FROM asados WHERE id = ?", (asado_id,)).fetchone()["nombre"]
         check("update() refuses invalid data, asado left as it was", counts() == before and still == "Directo editado", still)
-    for fn, label in ((lambda: ar.update(db, 99999, good(), actor), "update"), (lambda: ar.delete(db, 99999, actor), "delete")):
+    for fn, label in ((lambda: ar.update(db, 99999, good(), actor, config.puntos), "update"), (lambda: ar.delete(db, 99999, actor), "delete")):
         try:
             fn()
             check(f"{label}() of a missing asado raises AsadoNotFound", False, "no error")
@@ -572,7 +621,7 @@ def run_planned(app_module, tmp, ids):
     are added up. Tested at the module (the rule itself), then over HTTP
     (what every page shows, and confirming), then the migration."""
     import datetime as dt
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -610,24 +659,24 @@ def run_planned(app_module, tmp, ids):
     def status(asado_id):
         return db.execute("SELECT status FROM asados WHERE id = ?", (asado_id,)).fetchone()["status"]
 
-    a_past = ar.create(db, data(past), actor)
-    a_today = ar.create(db, data(today), actor)
-    a_future = ar.create(db, data(future), actor)
+    a_past = ar.create(db, data(past), actor, config.puntos)
+    a_today = ar.create(db, data(today), actor, config.puntos)
+    a_future = ar.create(db, data(future), actor, config.puntos)
     check("create() dated in the past -> confirmado", status(a_past) == ar.CONFIRMADO)
     check("create() dated today -> confirmado", status(a_today) == ar.CONFIRMADO)
     check("create() dated in the future -> planificado", status(a_future) == ar.PLANIFICADO)
     check("update() of a planned asado, date still ahead -> stays planificado",
-          ar.update(db, a_future, data(future, nombre="Plan movido"), actor) == (ar.PLANIFICADO, ar.PLANIFICADO)
+          ar.update(db, a_future, data(future, nombre="Plan movido"), actor, config.puntos) == (ar.PLANIFICADO, ar.PLANIFICADO)
           and status(a_future) == ar.PLANIFICADO)
     check("update() of a confirmed asado to a FUTURE date -> planificado again",
-          ar.update(db, a_past, data(future), actor) == (ar.CONFIRMADO, ar.PLANIFICADO)
+          ar.update(db, a_past, data(future), actor, config.puntos) == (ar.CONFIRMADO, ar.PLANIFICADO)
           and status(a_past) == ar.PLANIFICADO)
     # Time passes: the planned asado's date is now behind us. Simulated
     # by moving the stored date back (as if the calendar had moved on).
     db.execute("UPDATE asados SET date = ? WHERE id = ?", (iso(past), a_future))
     db.commit()
     check("update() of a planned asado whose date has come -> CONFIRMS it",
-          ar.update(db, a_future, data(past), actor) == (ar.PLANIFICADO, ar.CONFIRMADO)
+          ar.update(db, a_future, data(past), actor, config.puntos) == (ar.PLANIFICADO, ar.CONFIRMADO)
           and status(a_future) == ar.CONFIRMADO)
     est = db.execute("""SELECT c.old_value, c.new_value FROM activity_log_changes c
                         JOIN activity_log l ON l.id = c.log_id
@@ -791,7 +840,7 @@ def run_calendar(app_module, tmp, ids):
     asado on that day, and the month and the list's filters carrying
     each other along."""
     import datetime as dt
-    import config
+    config = settings_as_config()
     import asado_record as ar
     from accounts import connect_existing
 
@@ -813,7 +862,7 @@ def run_calendar(app_module, tmp, ids):
         return ar.create(db, ar.AsadoInput(
             date=day, nombre=nombre, tipos_carne=[beef],
             coccion=list(config.COCCION_WEIGHTS)[0], superficie=list(config.SUPERFICIE_WEIGHTS)[0],
-            local=list(config.LOCAL_WEIGHTS)[0], participants=[(ids["admin_a"], roles[0])]), actor)
+            local=list(config.LOCAL_WEIGHTS)[0], participants=[(ids["admin_a"], roles[0])]), actor, config.puntos)
 
     in_jan = mk("Cal Enero Quince", "2026-01-15")
     in_dec = mk("Cal Fin De Anio", "2025-12-31")   # shown in January's first row, dimmed
@@ -934,7 +983,7 @@ def run_calendar(app_module, tmp, ids):
 # activity log, and that an edit never touches photos.
 # ---------------------------------------------------------------------
 def run_fotos(app_module, tmp, ids):
-    import config
+    config = settings_as_config()
     import fotos
     import asado_record as ar
     section("14. photos (issue #28)")
@@ -1235,6 +1284,271 @@ def run_calculadora(app_module, tmp, ids):
     check("the home page links to the calculator", 'href="/calculadora"' in home)
 
 
+def run_backoffice(app_module, tmp, ids):
+    """The backoffice (Dec 2026): who gets in (staff only, 404 for
+    everyone else), the two-step review/confirm save, the rules on a
+    weight, retiring and adding options, that a change reaches the next
+    save but never a stored point, the change log, and the migration
+    that moved the weights out of config.py."""
+    import config
+    import ajustes
+    import asado_record as ar
+    import manage_groups
+    import migrate_add_backoffice as mig
+    from accounts import connect_existing
+
+    flask_app = app_module.app
+    section("16. backoffice")
+
+    # --- the weights live in ONE place now ---------------------------
+    for gone in ("TIPO_CARNE_WEIGHTS", "COCCION_WEIGHTS", "SUPERFICIE_WEIGHTS", "LOCAL_WEIGHTS",
+                 "ROL_WEIGHTS", "CATEGORIAS_CON_DESPIECE", "ICONOS_TIPO_CARNE", "calculate_points"):
+        check(f"config.py no longer has {gone} (a second copy would be ignored)", not hasattr(config, gone))
+    acc = connect_existing(app_module.ACCOUNTS_DATABASE)
+    check("a fresh install starts with the moved values (manage_groups seeds categorias)",
+          acc.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == len(mig.VALORES_INICIALES))
+    acc.close()
+
+    def puntos_now():
+        return settings_as_config().puntos
+
+    def cat(variable, nombre):
+        return puntos_now().buscar(variable, nombre)
+
+    # --- who gets in -------------------------------------------------
+    admin = flask_app.test_client()
+    login(admin, "admin_a", "pw-a")
+    for method, url in (("GET", "/backoffice/"), ("GET", "/backoffice/puntos"),
+                        ("GET", "/backoffice/registro"), ("POST", "/backoffice/puntos/guardar")):
+        resp = admin.get(url) if method == "GET" else admin.post(url, data={"csrf_token": csrf(admin)})
+        check(f"a NON-staff group admin gets 404 for {method} {url}", resp.status_code == 404, f"got {resp.status_code}")
+    check("Configuración has no backoffice link for non-staff",
+          "/backoffice" not in admin.get("/config").get_data(as_text=True))
+
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc_on = manage_groups.set_staff("admin_a", "on")
+        rc_bad = manage_groups.set_staff("nadie", "on")
+        rc_word = manage_groups.set_staff("admin_a", "maybe")
+        rc_dev = manage_groups.create_staff("dev", "pw-dev")
+        rc_dup = manage_groups.create_staff("admin_a", "x")
+    check("manage_groups.py staff <user> on works", rc_on == 0, quiet.getvalue())
+    check("... and refuses an unknown login, or a word other than on/off", rc_bad == 1 and rc_word == 1)
+    check("manage_groups.py staff-create makes a groupless staff login, refuses a taken name", rc_dev == 0 and rc_dup == 1)
+
+    resp = admin.get("/backoffice/")
+    check("staff: /backoffice/ -> Puntos", resp.status_code == 302 and resp.headers["Location"].endswith("/backoffice/puntos"))
+    html = admin.get("/backoffice/puntos").get_data(as_text=True)
+    check("staff: Puntos lists every option, with the formula shown read-only",
+          all(c.nombre in html for c in puntos_now().categorias) and config.FORMULA in html)
+    check("staff with a group: Configuración links to the backoffice",
+          "/backoffice/" in admin.get("/config").get_data(as_text=True))
+    check("staff with a group: the backoffice links back to the group site", 'href="/"' in html)
+
+    dev = flask_app.test_client()
+    resp = login(dev, "dev", "pw-dev")
+    check("a groupless staff login lands in the backoffice", resp.status_code == 302 and "/backoffice" in resp.headers["Location"],
+          f"{resp.status_code} {resp.headers.get('Location')}")
+    check("... /login sends it back there instead of looping", "/backoffice" in dev.get("/login").headers.get("Location", ""))
+    check("... a group page still asks it to log in (it has no group)", is_login_redirect(dev.get("/")))
+    check("... and it can open Puntos", dev.get("/backoffice/puntos").status_code == 200)
+
+    # --- an asado saved BEFORE any change, to prove it never moves -----
+    db = connect_existing(os.path.join(tmp, "groups", "grupo-a.db"))
+    actor = ar.Actor(user_id=ids["admin_a"], name="Admin A")
+    p0 = puntos_now()
+    carne0 = [c.nombre for c in p0.de("carne", False) if not c.abre_cortes]
+    retirable = carne0[-1]                     # a non-beef Tipo de Carne we'll retire
+    rol0 = p0.de("rol", False)[0].nombre
+
+    def asado(nombre, tipos, coccion, fecha="2026-04-01", rol=None):
+        return ar.AsadoInput(date=fecha, nombre=nombre, tipos_carne=tipos, coccion=coccion,
+                             superficie=p0.de("superficie", False)[0].nombre, local=p0.de("local", False)[0].nombre,
+                             participants=[(ids["admin_a"], rol or rol0)])
+
+    old_id = ar.create(db, asado("Antes del cambio", [retirable], "Gas"), actor, p0)
+    old_points = db.execute("SELECT points FROM participations WHERE asado_id = ?", (old_id,)).fetchone()[0]
+
+    # --- the two-step save -------------------------------------------
+    def editar(client, variable, pesos=None, retirar=(), reactivar=(), iconos=None, abre=None):
+        """The Puntos form for one variable, as the page submits it, with
+        some values changed."""
+        pesos, iconos, abre = pesos or {}, iconos or {}, abre or {}
+        data = {"csrf_token": csrf(client), "accion": "editar", "variable": variable, "filas": []}
+        for c in puntos_now().de(variable):
+            data["filas"].append(str(c.id))
+            data[f"peso-{c.id}"] = pesos.get(c.nombre, ajustes.fmt_peso(c.peso))
+            if (c.activa and c.nombre not in retirar) or c.nombre in reactivar:
+                data[f"activa-{c.id}"] = "1"
+            if variable == "carne":
+                data[f"icono-{c.id}"] = iconos.get(c.nombre, c.icono)
+                if abre.get(c.nombre, c.abre_cortes):
+                    data[f"abre_cortes-{c.id}"] = "1"
+        return data
+
+    gas_id = cat("coccion", "Gas").id
+    form = editar(admin, "coccion", pesos={"Gas": "0,9"})       # a COMMA, as people type it
+    resp = admin.post("/backoffice/puntos/revisar", data=form)
+    page = resp.get_data(as_text=True)
+    check("Revisar shows old -> new (0,7 -> 0,9)", resp.status_code == 200 and "0,7" in page and "0,9" in page)
+    check("Revisar mentions that planned asados pick it up on their next save", "planificados" in page)
+    check("Revisar writes NOTHING", cat("coccion", "Gas").peso == 0.7)
+    resp = admin.post("/backoffice/puntos/guardar", data={k: v for k, v in form.items() if k != "csrf_token"})
+    check("Confirmar without a CSRF token -> 400", resp.status_code == 400, f"got {resp.status_code}")
+    resp = admin.post("/backoffice/puntos/guardar", data=form)
+    check("Confirmar saves it", resp.status_code == 302 and cat("coccion", "Gas").peso == 0.9, f"{resp.status_code}")
+    acc = connect_existing(app_module.ACCOUNTS_DATABASE)
+    log = acc.execute("SELECT * FROM ajustes_registro ORDER BY id DESC LIMIT 1").fetchone()
+    acc.close()
+    check("... and logs it: who, what, old -> new",
+          log is not None and (log["actor"], log["objeto"], log["campo"], log["antes"], log["despues"])
+          == ("admin_a", f"{config.VARIABLE_LABELS['coccion']} · Gas", "Peso", "0,7", "0,9"), str(dict(log) if log else None))
+    check("Registro shows the change", "Cocción · Gas" in admin.get("/backoffice/registro").get_data(as_text=True))
+    resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "coccion"))
+    check("reviewing an unchanged table says there's nothing to save, writes nothing",
+          resp.status_code == 302 and "nada" in unquote(resp.headers["Location"]))
+
+    # --- the change reaches the next save, never a stored point --------
+    s = settings_as_config()
+    api = admin.get("/api/points", query_string={"tipo_carne": [retirable], "coccion": "Gas",
+                                                  "superficie": p0.de("superficie", False)[0].nombre,
+                                                  "local": p0.de("local", False)[0].nombre, "rol": rol0}).get_json()
+    check("/api/points uses the new weight at once", api["points"] == s.calculate_points(
+        [retirable], "Gas", p0.de("superficie", False)[0].nombre, p0.de("local", False)[0].nombre, rol0)
+        and api["points"] != old_points, str(api))
+    check("an asado saved before the change keeps its points",
+          db.execute("SELECT points FROM participations WHERE asado_id = ?", (old_id,)).fetchone()[0] == old_points)
+    new_id = ar.create(db, asado("Después del cambio", [retirable], "Gas"), actor, s.puntos)
+    check("the next asado saved freezes the new weight",
+          db.execute("SELECT coccion_weight FROM asados WHERE id = ?", (new_id,)).fetchone()[0] == 0.9)
+
+    # --- the rules on a weight (each refused, nothing written) ---------
+    for bad, why in (("11", "over 10"), ("-1", "below 0"), ("0,123", "3 decimals"), ("abc", "not a number"),
+                     ("", "empty"), ("nan", "NaN"), ("1e1", "10 written oddly is fine?")):
+        if bad == "1e1":
+            continue  # Decimal accepts it as 10 - a legal weight; not a refusal case
+        resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "coccion", pesos={"Gas": bad}))
+        check(f"a weight of {bad!r} is refused ({why})",
+              resp.status_code == 302 and "error=" in resp.headers["Location"] and cat("coccion", "Gas").peso == 0.9)
+    check("parse_peso accepts 0, 10, 0.25 and 0,25",
+          [ajustes.parse_peso(x) for x in ("0", "10", "0.25", "0,25")] == [0, 10, 0.25, 0.25])
+    locales = [c.nombre for c in puntos_now().de("local")]
+    resp = admin.post("/backoffice/puntos/revisar", data=editar(admin, "local", retirar=locales))
+    check("retiring EVERY option of a variable is refused", "error=" in resp.headers.get("Location", ""))
+    for label, tamper in (("an unknown row id", {"filas": ["99999"]}), ("an unknown variable", {"variable": "sabor"}),
+                          ("an unknown action", {"accion": "borrar"})):
+        resp = admin.post("/backoffice/puntos/revisar", data={**editar(admin, "coccion"), **tamper})
+        check(f"a tampered form ({label}) is refused", "error=" in resp.headers.get("Location", ""))
+
+    # --- retiring an option --------------------------------------------
+    form = editar(admin, "carne", retirar=[retirable])
+    admin.post("/backoffice/puntos/guardar", data=form)
+    check(f"retiring {retirable!r} works", not cat("carne", retirable).activa)
+    s = settings_as_config()
+    new_form = admin.get("/asado/new").get_data(as_text=True)
+    check("a retired option is gone from the new-asado form", f'value="{retirable}"' not in new_form)
+    try:
+        ar.create(db, asado("Con retirada", [retirable], "Gas"), actor, s.puntos)
+        check("a NEW asado can't use a retired option (even a tampered form)", False, "was accepted")
+    except ar.AsadoInvalid:
+        check("a NEW asado can't use a retired option (even a tampered form)", True)
+    view = admin.get(f"/asado/{old_id}").get_data(as_text=True)
+    check("an old asado that has it still offers it in its edit form, marked (retirado)",
+          f'value="{retirable}"' in view and "(retirado)" in view)
+    try:
+        ar.update(db, old_id, asado("Antes del cambio, editado", [retirable], "Gas"), actor, s.puntos)
+        kept = db.execute("SELECT tipo_carne FROM asado_tipo_carne WHERE asado_id = ?", (old_id,)).fetchone()[0]
+        check("... and saves with it kept", kept == retirable, kept)
+    except ar.AsadoInvalid as e:
+        check("... and saves with it kept", False, str(e))
+    try:
+        ar.update(db, new_id, asado("Otro", [retirable, carne0[0]], "Gas"), actor, s.puntos)
+        check("an edit may keep a retired option it had, next to an active one", True)
+    except ar.AsadoInvalid as e:
+        check("an edit may keep a retired option it had, next to an active one", False, str(e))
+    other = ar.create(db, asado("Sin la retirada", [carne0[0]], "Gas"), actor, s.puntos)
+    try:
+        ar.update(db, other, asado("Sin la retirada", [retirable], "Gas"), actor, s.puntos)
+        check("an edit can't ADD a retired option the asado didn't have (really)", False, "was accepted")
+    except ar.AsadoInvalid:
+        check("an edit can't ADD a retired option the asado didn't have (really)", True)
+    resp = admin.post("/backoffice/puntos/revisar",
+                      data={"csrf_token": csrf(admin), "accion": "nueva", "variable": "carne",
+                            "nombre": retirable.upper(), "peso": "1"})
+    check("adding a name that exists but is retired says to reactivate it",
+          "retirada" in unquote(resp.headers.get("Location", "")))
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", reactivar=[retirable]))
+    check("reactivating it brings it back", cat("carne", retirable).activa)
+
+    # --- adding an option ------------------------------------------------
+    nueva = {"csrf_token": csrf(admin), "accion": "nueva", "variable": "carne",
+             "nombre": "  Jabalí   de campo ", "peso": "0,85", "icono": "🐗"}
+    resp = admin.post("/backoffice/puntos/revisar", data=nueva)
+    check("Revisar shows a new option", resp.status_code == 200 and "Jabalí de campo" in resp.get_data(as_text=True))
+    admin.post("/backoffice/puntos/guardar", data=nueva)
+    j = cat("carne", "Jabalí de campo")
+    check("adding saves it (spaces tidied), active, last in order, with its icon",
+          j is not None and j.activa and j.peso == 0.85 and j.icono == "🐗"
+          and j.orden == max(c.orden for c in puntos_now().de("carne")))
+    check("... it appears in the new-asado form at once", 'value="Jabalí de campo"' in admin.get("/asado/new").get_data(as_text=True))
+    resp = admin.post("/backoffice/puntos/revisar", data={**nueva, "nombre": "jabalí DE campo"})
+    check("a duplicate name (any case) is refused", "error=" in resp.headers.get("Location", ""))
+    resp = admin.post("/backoffice/puntos/revisar", data={**nueva, "nombre": "Ciervo", "peso": "12"})
+    check("a new option with a bad weight is refused", "error=" in resp.headers.get("Location", ""))
+
+    # --- "opens the cut picker" is a switch now --------------------------
+    bifes = next(c.nombre for c in puntos_now().de("carne") if not c.abre_cortes and c.nombre != "Jabalí de campo")
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", abre={bifes: True}))
+    s = settings_as_config()
+    check(f"switching 'abre cortes' on for {bifes!r} reaches the settings", bifes in s.CATEGORIAS_CON_DESPIECE)
+    corte = sorted(config.CORTES_VACUNO)[0]
+    cid = ar.create(db, ar.AsadoInput(**{**asado("Bifes con corte", [bifes], "Gas").__dict__, "cortes": [corte]}), actor, s.puntos)
+    check("... and an asado with it now keeps its cuts",
+          db.execute("SELECT corte FROM asado_cortes WHERE asado_id = ?", (cid,)).fetchone() is not None)
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "carne", abre={bifes: False}))
+    check("... switched back off again", bifes not in settings_as_config().CATEGORIAS_CON_DESPIECE)
+
+    # Leave the settings as they started for the later sections (the
+    # browser sweep reads them): Gas back to 0,7. The added option stays.
+    admin.post("/backoffice/puntos/guardar", data=editar(admin, "coccion", pesos={"Gas": "0,7"}))
+    check("Gas restored to 0,7 (the log has every step)", cat("coccion", "Gas").peso == 0.7)
+    db.close()
+
+    # --- the migration itself, on a pre-backoffice accounts.db ---------
+    old = os.path.join(tmp, "old_accounts.db")
+    conn = sqlite3.connect(old)
+    conn.executescript("""
+        CREATE TABLE accounts (id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+        INSERT INTO accounts (username, password_hash, created_at) VALUES ('nico', 'x', '2026-01-01 00:00:00');
+    """)
+    conn.close()
+    quiet = io.StringIO()
+    with contextlib.redirect_stdout(quiet):
+        rc1 = mig.main(old)
+        rc2 = mig.main(old)
+        rc_group = mig.main(os.path.join(tmp, "groups", "grupo-b.db"))
+    out = quiet.getvalue()
+    conn = connect_existing(old)
+    seeded = {(r["variable"], r["nombre"]): r["peso"] for r in conn.execute("SELECT * FROM categorias")}
+    staff_col = conn.execute("SELECT is_staff FROM accounts").fetchone()[0]
+    conn.close()
+    check("migration on an old accounts.db -> OK, then a no-op the second time",
+          rc1 == 0 and rc2 == 0 and "ALREADY present" in out, out[-400:])
+    check("... it fills categorias with exactly config.py's last values",
+          seeded == {(v, n): p for v, n, p, _i, _a in mig.VALORES_INICIALES})
+    check("... existing logins get is_staff = 0", staff_col == 0)
+    check("... and it refuses a GROUP file (it's an accounts.db migration)", rc_group == 1)
+    compare = sqlite3.connect(":memory:")
+    compare.executescript((REPO_ROOT / "accounts_schema.sql").read_text(encoding="utf-8"))
+    fresh_cols = {t: [c[1] for c in compare.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
+    conn = sqlite3.connect(old)
+    migr_cols = {t: [c[1] for c in conn.execute(f"PRAGMA table_info({t})")] for t in ("categorias", "ajustes_registro")}
+    conn.close()
+    compare.close()
+    check("migrated tables match accounts_schema.sql column for column", fresh_cols == migr_cols, f"{fresh_cols} vs {migr_cols}")
+
+
 def _contrast(hex_a, hex_b):
     """WCAG 2.1 contrast ratio between two "#rrggbb" colours."""
     def lum(h):
@@ -1351,6 +1665,14 @@ def run_real_copy(app_module, tmp):
         if script == "migrate_to_groups":
             continue
         module = importlib.import_module(script)
+        if getattr(module, "TARGET", None) == "accounts":
+            # A migration of accounts.db itself (the backoffice's, Dec
+            # 2026, was the first) runs once, on the accounts copy.
+            quiet = io.StringIO()
+            with contextlib.redirect_stdout(quiet):
+                rc = module.main(str(real / "accounts.db"))
+            check(f"[accounts.db] {script}.py on the copy -> OK", rc == 0, quiet.getvalue()[-300:])
+            continue
         for g_row in groups:
             copy = str(real / "groups" / f"{g_row['slug']}.db")
             quiet = io.StringIO()
@@ -1378,6 +1700,10 @@ def run_real_copy(app_module, tmp):
         if admin_row is None:
             note(f"group {g_row['slug']} has no members - skipped")
             continue
+        # Make that admin STAFF - on the COPY only - so the backoffice's
+        # pages are rendered against the real settings too.
+        acc.execute("UPDATE accounts SET is_staff = 1 WHERE id = ?", (admin_row["account_id"],))
+        acc.commit()
         client = flask_app.test_client()
         with client.session_transaction() as s:
             s["account_id"] = admin_row["account_id"]
@@ -1402,7 +1728,8 @@ def run_real_copy(app_module, tmp):
         urls += [f"/usuario/{r['id']}" for r in gdb.execute("SELECT id FROM users")]
         for url in sorted(set(urls)):
             try:
-                resp = client.get(url)
+                # /backoffice/ is a redirect to its first section; follow it.
+                resp = client.get(url, follow_redirects=url.startswith("/backoffice"))
                 check(f"[{g_row['slug']}] GET {url} -> 200", resp.status_code == 200, f"got {resp.status_code}")
             except Exception as e:
                 check(f"[{g_row['slug']}] GET {url} -> 200", False, f"raised {type(e).__name__}: {e}")
@@ -1439,7 +1766,7 @@ def run_browser(app_module, tmp):
     has_asados = seed_db.execute("SELECT COUNT(*) FROM asados").fetchone()[0]
     seed_db.close()
     if not has_asados:
-        import config
+        config = settings_as_config()
         c = app_module.app.test_client()
         login(c, "admin_a", "pw-a")
         for i, date in enumerate(("2025-11-02", "2026-02-14", "2026-06-20")):
@@ -1459,6 +1786,9 @@ def run_browser(app_module, tmp):
     name_db.close()
     acc = sqlite3.connect(os.path.join(tmp, "accounts.db"))
     acc.execute("UPDATE asado_groups SET name = ? WHERE slug = 'grupo-a'", (LONG_GROUP_NAME,))
+    # Staff too (section 16 already made it so; said again here so this
+    # sweep doesn't depend on that): the backoffice's pages are swept.
+    acc.execute("UPDATE accounts SET is_staff = 1 WHERE username = 'admin_a'")
     acc.commit()
     acc.close()
     bp = navbar_breakpoint()
@@ -1471,7 +1801,8 @@ def run_browser(app_module, tmp):
     # Screenshots go in their OWN temp folder, outside the throwaway site,
     # so they survive its cleanup - they're for looking at afterwards.
     shots = Path(tempfile.mkdtemp(prefix="asados-smoke-shots-"))
-    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/calculadora", "/usuario/1"]
+    pages = ["/", "/asado/new", "/resumen", "/base-asados", "/ubicaciones", "/config", "/actividad", "/cortes", "/calculadora", "/usuario/1",
+             "/backoffice/puntos", "/backoffice/registro"]
 
     try:
         with sync_playwright() as p:
@@ -1642,6 +1973,7 @@ def main():
         run_brand(app_module, tmp, ids)
         run_fotos(app_module, tmp, ids)
         run_calculadora(app_module, tmp, ids)
+        run_backoffice(app_module, tmp, ids)
         if args.browser:
             run_browser(app_module, tmp)
         if args.real_copy:

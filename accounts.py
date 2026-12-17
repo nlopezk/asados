@@ -191,7 +191,7 @@ def migration_targets(cli_args, accounts_path=ACCOUNTS_DATABASE, groups_dir=GROU
 def find_account_by_username(accounts_db, username):
     # The column is COLLATE NOCASE, so this "=" is case-insensitive too.
     return accounts_db.execute(
-        "SELECT id, username, password_hash FROM accounts WHERE username = ?",
+        "SELECT id, username, password_hash, is_staff FROM accounts WHERE username = ?",
         (username,),
     ).fetchone()
 

@@ -9,6 +9,8 @@
 #   python manage_groups.py create <slug> "<Group name>" <admin_username> <admin_password> "<Admin display name>"
 #   python manage_groups.py list
 #   python manage_groups.py rename <slug> "<New group name>"
+#   python manage_groups.py staff <username> on|off       # the BACKOFFICE flag
+#   python manage_groups.py staff-create <username> <password>
 #
 # Examples:
 #   python manage_groups.py create los-del-sur "Los del Sur" pedro "s3cret" "Don Pedro"
@@ -22,6 +24,15 @@
 # The admin you create here is that group's first member; they add
 # everyone else from the app's own Configuración page, exactly as
 # before. Their username must be unused ANYWHERE on the site.
+#
+# STAFF (accounts.is_staff) is who may open the backoffice
+# (/backoffice), where the site-wide scoring weights are changed. It's
+# site-wide, not per group, and this terminal command is the ONLY way to
+# grant it - no web page can, so terminal access stays the root of every
+# power on the site. `staff <username> on` flags an existing login (it
+# keeps its group, and finds a link on its Configuración page);
+# `staff-create` makes a NEW login with no group at all, for a developer
+# who only needs the backoffice (it logs straight into it).
 #
 # `list` prints each group's export token — the secret for its Google
 # Sheets / Looker Studio link (see README). Treat the output like a
@@ -41,6 +52,7 @@ import sys
 
 from werkzeug.security import generate_password_hash
 
+from migrate_add_backoffice import sembrar as sembrar_valores_iniciales
 from accounts import (
     ACCOUNTS_DATABASE, ACCOUNTS_SCHEMA, GROUPS_DIR, LEGACY_DATABASE,
     apply_accounts_schema, connect_existing, create_member_account,
@@ -71,6 +83,11 @@ def open_registry(create_if_missing=False):
             sys.exit(1)
         conn = sqlite3.connect(ACCOUNTS_DATABASE)
         apply_accounts_schema(conn, ACCOUNTS_SCHEMA_PATH)
+        # The scoring settings' starting values (the backoffice's
+        # `categorias`): without them a brand-new site would have no
+        # Tipo de Carne, Cocción... to offer at all. Same values, same
+        # code as the migration that moved them out of config.py.
+        sembrar_valores_iniciales(conn)
         conn.commit()
         conn.close()
         print(f"Created a new, empty {ACCOUNTS_DATABASE} (fresh install).")
@@ -200,17 +217,84 @@ def rename(slug, new_name):
     return 0
 
 
+def set_staff(username, value):
+    """Switches the backoffice flag on ("on") or off ("off") for an
+    existing login."""
+    if value not in ("on", "off"):
+        print("Error: say `on` or `off`.")
+        return 1
+    accounts_db = open_registry()
+    try:
+        cur = accounts_db.execute("UPDATE accounts SET is_staff = ? WHERE username = ?",
+                                  (1 if value == "on" else 0, username))
+        accounts_db.commit()
+    finally:
+        accounts_db.close()
+    if cur.rowcount == 0:
+        print(f"Error: no login called '{username}'.")
+        return 1
+    if value == "on":
+        print(f"'{username}' is now STAFF: they can open /backoffice (a link appears on their")
+        print("Configuración page; with no group, logging in goes straight there).")
+    else:
+        print(f"'{username}' is no longer staff: /backoffice now answers 'not found' for them.")
+    return 0
+
+
+def create_staff(username, password):
+    """A NEW login that belongs to no group and is staff from the start:
+    a developer's backoffice-only account."""
+    username = username.strip()
+    if not username or not password:
+        print("Error: username and password are both required.")
+        return 1
+    accounts_db = open_registry()
+    try:
+        if accounts_db.execute("SELECT 1 FROM accounts WHERE username = ?", (username,)).fetchone():
+            print(f"Error: the username '{username}' is already taken on this site.")
+            print(f"To make that login staff instead: python manage_groups.py staff {username} on")
+            return 1
+        accounts_db.execute(
+            "INSERT INTO accounts (username, password_hash, created_at, is_staff) VALUES (?, ?, ?, 1)",
+            (username, generate_password_hash(password), now_timestamp()),
+        )
+        accounts_db.commit()
+    finally:
+        accounts_db.close()
+    print(f"Staff login '{username}' created, with no group: logging in takes it to /backoffice.")
+    return 0
+
+
+def list_staff():
+    """Printed at the end of `list`: who can open the backoffice."""
+    accounts_db = open_registry()
+    try:
+        names = [r["username"] for r in accounts_db.execute(
+            "SELECT username FROM accounts WHERE is_staff = 1 ORDER BY username")]
+    finally:
+        accounts_db.close()
+    print("Staff (backoffice): " + (", ".join(names) if names else "nobody yet"))
+
+
 USAGE = """Usage:
   python manage_groups.py create <slug> "<Group name>" <admin_username> <admin_password> "<Admin display name>"
   python manage_groups.py list
-  python manage_groups.py rename <slug> "<New group name>\""""
+  python manage_groups.py rename <slug> "<New group name>"
+  python manage_groups.py staff <username> on|off
+  python manage_groups.py staff-create <username> <password>"""
 
 if __name__ == "__main__":
     args = sys.argv[1:]
     if args[:1] == ["create"] and len(args) == 6:
         sys.exit(create(*args[1:]))
     if args == ["list"]:
-        sys.exit(list_groups())
+        rc = list_groups()
+        list_staff()
+        sys.exit(rc)
+    if args[:1] == ["staff"] and len(args) == 3:
+        sys.exit(set_staff(args[1], args[2]))
+    if args[:1] == ["staff-create"] and len(args) == 3:
+        sys.exit(create_staff(args[1], args[2]))
     if args[:1] == ["rename"] and len(args) == 3:
         sys.exit(rename(args[1], args[2]))
     print(USAGE)

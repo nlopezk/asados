@@ -28,7 +28,8 @@ own members, asados and standings, completely separate from the others.
 ## How the data is stored (v2.0+)
 
 ```
-accounts.db                  <- logins, the list of groups, who's in which group
+accounts.db                  <- logins, the list of groups, who's in which group,
+                                and the points weights (changed in the Backoffice)
 groups/parrilla-y-alma.db    <- one file per group: its asados, members, points...
 groups/<another-group>.db
 ```
@@ -70,6 +71,7 @@ add their own members from the app's **Configuración** page.
    python migrate_locations_unique_name.py
    python migrate_add_asado_status.py
    python migrate_add_fotos.py
+   python migrate_add_backoffice.py
    ```
 6. *(Optional)* **Fill a test group with random data**, so you have
    something to click around and filter. ⚠️ It writes into the group
@@ -109,6 +111,10 @@ python manage_groups.py list                       # every group, its member cou
 python manage_groups.py rename <slug> "<New name>" # the slug and file never change, only the name
 python manage_groups.py create <slug> "<Name>" <admin_user> <admin_password> "<Admin display name>"
 
+# The Backoffice (/backoffice): who may open it. Site-wide, terminal only.
+python manage_groups.py staff <username> on|off
+python manage_groups.py staff-create <username> <password>   # a backoffice-only login, no group
+
 # Add one person to a group from the terminal (group admins can also
 # do this from Configuración). Usernames are unique across the whole site.
 python create_user.py <group-slug> <username> <password> "<Name>" [admin|normal]
@@ -146,6 +152,9 @@ As_app/
 ├── migrate_locations_unique_name.py <- v2.0.1: locations.name UNIQUE for groups created since 2.0
 ├── migrate_add_asado_status.py <- asados.status: planned asados only count once confirmed (#17)
 ├── migrate_add_fotos.py    <- asado_fotos: each asado's photo Galería (#28)
+├── migrate_add_backoffice.py <- accounts.db: staff flag + the scoring settings (moved out of config.py)
+├── ajustes.py              <- The scoring settings (options + weights): read, review, save
+├── backoffice.py           <- The staff-only backoffice at /backoffice (its routes)
 ├── fotos.py                <- Photos on Cloudinary: signing, URLs, checks (#28)
 ├── calculadora.py          <- Calculadora de Asado: its parameters (EDIT HERE) and its maths
 ├── cleanup_fotos.py        <- Lists (and with --delete removes) photos no asado points at
@@ -214,8 +223,12 @@ As_app/
   weight. Any member can add or edit any of their group's asados;
   **deleting is admin-only**.
 - **Points** — calculated per participant from the formula in `config.py`
-  (the same rules for every group, for now), then **frozen**: changing a
-  weight later never rewrites history.
+  and the weights set in the Backoffice (the same for every group, for
+  now), then **frozen**: changing a weight later never rewrites history.
+- **Backoffice** (`/backoffice`, staff only) — where the points weights
+  are changed: every option of every scored variable, its weight, added
+  or retired, each change reviewed (old → new) before it applies and
+  kept in a change log. Everyone who isn't staff gets "not found".
 - **Calendar** — on the home page, between the group summary and the
   list: a month grid (Monday first) with each asado's name on its day,
   arrows to change month, and a "+" on every day to add an asado on that
@@ -295,6 +308,7 @@ python3 migrate_to_groups.py
 python3 migrate_locations_unique_name.py
 python3 migrate_add_asado_status.py
 python3 migrate_add_fotos.py
+python3 migrate_add_backoffice.py
 ```
 
 **4. Click "Reload" on the Web tab.** The new code goes live here, and
